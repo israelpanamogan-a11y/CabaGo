@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block title %}Dashboard &middot; CabaGo{% endblock %}
+{% set first_name = session.get('user_name', 'there').split(' ')[0] %}
+
+{% block content %}
+<div class="dash-shell">
+
+    <!-- Sidebar -->
+    <aside class="dash-side">
+        <a class="brand" href="{{ url_for('landing') }}"><span class="brand-badge">&#127968;</span><span>Caba<em>Go</em></span></a>
+
+        <p class="side-label">Your everyday good</p>
+        <nav class="side-nav">
+            <a class="side-link active" href="{{ url_for('dashboard') }}">&#129369; Discover</a>
+            <a class="side-link" href="#">&#128230; My orders <span class="pill">2</span></a>
+            <a class="side-link" href="#">&#10084; Favorites</a>
+            <a class="side-link" href="#">&#128205; Addresses</a>
+            <a class="side-link" href="#">&#128179; Payment methods</a>
+            {% if session.get('user_role') == 'admin' %}
+            <a class="side-link" href="{{ url_for('admin_console') }}">&#128737; Admin console</a>
+            {% endif %}
+        </nav>
+
+        <div class="side-promo">
+            <b>&#127869; Good food. Better with friends.</b>
+            <p>Give &#8369;100, get &#8369;100. Share a CabaGo code. It's delicious math.</p>
+            <a href="#">Invite a friend &#8594;</a>
+        </div>
+
+        <div class="side-bottom">
+            <a class="side-link" href="#">&#128172; Help & support</a>
+            <a class="side-link" href="#">&#9881; Settings</a>
+            <form method="post" action="{{ url_for('logout') }}" class="side-form">
+                <button type="submit" class="side-link" style="width:100%; text-align:left; background:none; border:0; font-family:inherit;">&#8592; Log out</button>
+            </form>
+            <div class="user-chip">
+                <span class="u-avatar">{{ session.get('user_name', 'C G')[:2]|upper }}</span>
+                <span><b>{{ session.get('user_name', 'CabaGo user') }}</b><small>Very good taste.</small></span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="dash-main">
+        <div class="dash-topbar">
+            <div class="deliver-to">
+                <span class="d-icon">&#128205;</span>
+                <span>DELIVER TO<br><b>Home &middot; Purok 2, M.R. Palma St., Cabadbaran City &#9662;</b></span>
+            </div>
+            <label class="search-pill">&#128269;<input type="search" placeholder="Search dishes, restaurants, or a craving"></label>
+            <div class="mode-toggle"><span class="on">Delivery</span><span>Pickup</span></div>
+            <button class="icon-btn" title="Notifications">&#128276;<span class="dot"></span></button>
+            <span class="u-avatar">{{ session.get('user_name', 'C G')[:2]|upper }}</span>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        <div class="dash-hero-card">
+            <div class="dash-hero-copy">
+                <span class="eyebrow">YOUR LUNCH BREAK, UPGRADED</span>
+                <h2>Hey {{ first_name }}, what sounds good?</h2>
+                <p>A world of flavor, right by your neighborhood. Save <b>big</b> with code <b>LUNCHLOVE</b> on orders of &#8369;500+.</p>
+            </div>
+            <img class="dash-hero-img" src="https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=60" alt="Fresh healthy bowl" onerror="this.style.display='none'">
+        </div>
+
+        <div class="chip-row">
+            <span class="chip on">&#128293; For you</span>
+            <span class="chip">&#127828; Burgers</span>
+            <span class="chip">&#127829; Pizza</span>
+            <span class="chip">&#129367; Healthy</span>
+            <span class="chip">&#127805; Asian</span>
+            <span class="chip">&#127854; Desserts</span>
+        </div>
+
+        <div class="dash-section-head">
+            <h2>Good places, great taste</h2>
+            <a href="#">View all &#8594;</a>
+        </div>
+        <div class="rest-row">
+            <article class="mini-card">
+                <div class="m-photo">
+                    <span class="tag-pill">PICKED FOR YOU</span>
+                    <img src="https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=60" alt="The Good Bowl" onerror="this.style.display='none'">
+                </div>
+                <div class="mini-body">
+                    <h3>The Good Bowl</h3>
+                    <p class="m-sub">Healthy &middot; Bowls &middot; &#8369;65&ndash;250</p>
+                    <div class="mini-bottom"><span class="rating"><span class="stars">&#9733;</span> 4.9 (200+)</span><span class="m-meta" style="border:0; padding:0; margin:0;">&#128337; 20&ndash;30 &middot; <span class="free">Free delivery</span></span></div>
+                </div>
+            </article>
+            <article class="mini-card">
+                <div class="m-photo">
+                    <span class="tag-pill">20% OFF</span>
+                    <img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=60" alt="Bun & Beyond" onerror="this.style.display='none'">
+                </div>
+                <div class="mini-body">
+                    <h3>Bun & Beyond</h3>
+                    <p class="m-sub">Burgers &middot; American &middot; &#8369;75&ndash;200</p>
+                    <div class="mini-bottom"><span class="rating"><span class="stars">&#9733;</span> 4.8 (150+)</span><span class="m-meta" style="border:0; padding:0; margin:0;">&#128337; 15&ndash;25 &middot; &#8369;49 delivery</span></div>
+                </div>
+            </article>
+        </div>
+
+        <div class="dash-section-head">
+            <h2>A few things you'll love</h2>
+            <a href="#">Explore dishes &#8594;</a>
+        </div>
+        <div class="dish-row">
+            <article class="mini-card">
+                <div class="m-photo">
+                    <span class="tag-pill">BESTSELLER</span>
+                    <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=60" alt="Salmon sunshine bowl" onerror="this.style.display='none'">
+                </div>
+                <div class="mini-body">
+                    <h3>Salmon sunshine bowl</h3>
+                    <p class="m-sub">Lemon rice &middot; 620 cal</p>
+                    <div class="mini-bottom"><span class="price">&#8369;245</span><button class="add-btn" title="Add to basket">+</button></div>
+                </div>
+            </article>
+            <article class="mini-card">
+                <div class="m-photo">
+                    <span class="tag-pill">COMFORT PICK</span>
+                    <img src="https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=800&q=60" alt="Burrata rigatoni" onerror="this.style.display='none'">
+                </div>
+                <div class="mini-body">
+                    <h3>Burrata rigatoni</h3>
+                    <p class="m-sub">Pan-seared &middot; 620 cal</p>
+                    <div class="mini-bottom"><span class="price">&#8369;285</span><button class="add-btn" title="Add to basket">+</button></div>
+                </div>
+            </article>
+            <article class="mini-card">
+                <div class="m-photo">
+                    <span class="tag-pill">LOCAL ITALIAN</span>
+                    <img src="https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=800&q=60" alt="Wood-fired margherita" onerror="this.style.display='none'">
+                </div>
+                <div class="mini-body">
+                    <h3>Wood-fired margherita</h3>
+                    <p class="m-sub">San Marzano &middot; 620 cal</p>
+                    <div class="mini-bottom"><span class="price">&#8369;225</span><button class="add-btn" title="Add to basket">+</button></div>
+                </div>
+            </article>
+        </div>
+
+        <div class="reorder-band">
+            <span class="r-icon">&#128260;</span>
+            <span><b>That really good lunch from last week?</b><small> The Good Bowl &middot; Salmon sunshine bowl + 2 items</small></span>
+            <a href="#">Order again &#8594;</a>
+        </div>
+    </main>
+
+    <!-- Basket -->
+    <aside class="dash-basket">
+        <div class="basket-card">
+            <div class="basket-head">
+                <span><b>Your basket</b><br><small class="basket-sub">The good stuff inside</small></span>
+                <span class="basket-count">3</span>
+            </div>
+
+            <div class="b-item">
+                <div class="b-item-top">
+                    <img class="b-thumb" src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=200&q=60" alt="" onerror="this.style.display='none'">
+                    <span><b>The Good Bowl</b><small>Delivers in 20&ndash;30 min</small></span>
+                </div>
+            </div>
+            <div class="b-item">
+                <div class="b-item-top">
+                    <img class="b-thumb" src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=200&q=60" alt="" onerror="this.style.display='none'">
+                    <span><b>Salmon sunshine bowl</b><small>Lemon rice on the side</small>
+                    <span class="b-item-right"><span class="price">&#8369;245.00</span></span></span>
+                    <span class="qty"><button type="button">&minus;</button><span class="q">1</span><button type="button">+</button></span>
+                </div>
+            </div>
+            <div class="b-item">
+                <div class="b-item-top">
+                    <img class="b-thumb" src="https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=200&q=60" alt="" onerror="this.style.display='none'">
+                    <span><b>Harvest cashew salad</b><small>Citrus &middot; crisper on the side</small>
+                    <span class="b-item-right"><span class="price">&#8369;195.00</span></span></span>
+                    <span class="qty"><button type="button">&minus;</button><span class="q">1</span><button type="button">+</button></span>
+                </div>
+            </div>
+            <div class="b-item">
+                <div class="b-item-top">
+                    <span class="b-thumb emoji-thumb">&#127854;</span>
+                    <span><b>Homemade lemonade</b><small>Fresh &middot; 16oz</small>
+                    <span class="b-item-right"><span class="price">&#8369;65.00</span></span></span>
+                    <span class="qty"><button type="button">&minus;</button><span class="q">1</span><button type="button">+</button></span>
+                </div>
+            </div>
+
+            <div class="loyalty-note">&#127873; Add a note for the restaurant</div>
+
+            <div class="deliver-box">
+                <div class="db-head"><b>Deliver to Home</b><a href="#">Change</a></div>
+                <p>Purok 2, M.R. Palma St., Cabadbaran City</p>
+                <p class="eta">ETA ASAP &middot; 12:35 PM&ndash;12:50 PM</p>
+            </div>
+
+            <div class="applied-note">&#9989; LUNCHLOVE applied &nbsp;&middot;&nbsp; &minus;&#8369;126.25</div>
+
+            <div class="totals">
+                <div class="t-row"><span>Subtotal</span><span>&#8369;505.00</span></div>
+                <div class="t-row"><span>Delivery fee</span><span class="free">Free</span></div>
+                <div class="t-row"><span>Service fee &amp; tax</span><span>&#8369;45.00</span></div>
+                <div class="t-row discount"><span>Your savings</span><span>&minus;&#8369;126.25</span></div>
+                <div class="t-total"><span>Total</span><span>&#8369;423.75</span></div>
+            </div>
+
+            <button class="btn btn-primary btn-block checkout-btn">Go to checkout &nbsp;&#8594;</button>
+            <p class="safe-note">&#128274; Safe, secure, and good to be delicious.</p>
+        </div>
+    </aside>
+</div>
+
+<div class="support-fab">
+    <span><b>A little help with your order?</b><small>We're right here. Let's chat &#128172;</small></span>
+</div>
+{% endblock %}

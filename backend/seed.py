@@ -1,0 +1,297 @@
+"""CabaGo seeder — sample Cabadbaran restaurants, dishes, barangays, promos,
+and one account per role.
+
+Run with:  python seed.py            (inside backend/, venv active)
+Idempotent: skips rows that already exist.
+"""
+import os
+
+from sqlalchemy import select
+
+from api.core.security import hash_password
+from api.db.base import Base
+from api.db.models import (
+    Address, AppSetting, Barangay, Category, MenuItem, Order, OrderItem,
+    OrderStatusHistory, Payment, PromoCode, Restaurant, Role, Rider, User,
+)
+from api.db.session import SessionLocal, engine
+
+# ---------------------------------------------------------------------
+# Cabadbaran City barangays (MOA-recognized names, minus the landlocked
+# ones we don't deliver to yet — mark those is_deliverable=False).
+# ---------------------------------------------------------------------
+BARANGAYS = [
+    "Bay-ang", "Bayugan 1", "Bayugan 2", "Bayugan 3", "Bita-og", "Bradford",
+    "Bukid", "Cabudlan", "Cawayan", "Comagascas 1", "Comagascas 2",
+    "Comagascas 3", "Calamba", "Calib-asan", "Cubay", "Dayupayan", "Katugasan",
+    "Kauswagan", "Kubom", "Lumbocan", "Maharlika", "Palma Superior",
+    "Puting Bato", "Poblacion 1", "Poblacion 2", "Poblacion 3", "San Isidro",
+    "San Jose", "Sanghan", "Better Living", "Mabini", "Leon Dagohoy",
+]
+NO_DELIVERY = {"Bukid", "Puting Bato"}  # upland barangays (example rule)
+
+CATEGORY_SET = [
+    ("all", "🔥", 0),
+    ("burgers", "🍔", 1),
+    ("pizza", "🍕", 2),
+    ("healthy", "🥗", 3),
+    ("asian", "🥬", 4),
+    ("desserts", "🍰", 5),
+]
+
+RESTAURANTS = [
+    {   # ── matches the landing.html featured card ──
+        "name": "The Good Bowl", "cuisine": "healthy",
+        "tags": "Healthy · Bowls · Feel-good food",
+        "description": "Feel-good bowls made with market-fresh ingredients.",
+        "image_url": "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=60",
+        "badge": "LOCAL FAVORITE", "rating": 4.9, "rating_count": 214,
+        "price_range": "₱65–250", "delivery_fee": 0, "delivery_time_min": 20,
+        "delivery_time_max": 30, "category_name": "healthy", "is_featured": True,
+    },
+    {
+        "name": "Bun & Beyond", "cuisine": "burgers",
+        "tags": "American · Burgers · Comfort food",
+        "description": "Smashed patties and crinkle fries, stacked high.",
+        "image_url": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=60",
+        "badge": "20% OFF YOUR FIRST ORDER", "rating": 4.8, "rating_count": 168,
+        "price_range": "₱75–200", "delivery_fee": 49, "delivery_time_min": 15,
+        "delivery_time_max": 25, "category_name": "burgers", "is_featured": True,
+    },
+    {
+        "name": "Plazza Kitchen", "cuisine": "pizza",
+        "tags": "Italian · Wood-fired Pizza · Pasta",
+        "description": "Neapolitan pies straight from a wood-fired oven.",
+        "image_url": "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=800&q=60",
+        "badge": "A NEIGHBORHOOD CLASSIC", "rating": 4.9, "rating_count": 312,
+        "price_range": "₱200–450", "delivery_fee": 0, "delivery_time_min": 25,
+        "delivery_time_max": 35, "category_name": "pizza", "is_featured": True,
+    },
+    {
+        "name": "Kaon sa Cabadbaran", "cuisine": "asian",
+        "tags": "Filipino · BBQ · Silog Plates",
+        "description": "Homegrown Caraga flavors: pork BBQ, silog plates, and halo-halo.",
+        "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=60",
+        "badge": "MOST ORDERED ON CUSAYS", "rating": 4.7, "rating_count": 95,
+        "price_range": "₱60–180", "delivery_fee": 35, "delivery_time_min": 20,
+        "delivery_time_max": 35, "category_name": "asian", "is_featured": False,
+    },
+    {
+        "name": "Cabadbaran Sweet Spot", "cuisine": "desserts",
+        "tags": "Desserts · Milk tea · Cakes",
+        "description": "Sweet liveable desserts: leche flan cakes, milk tea, and kakanin.",
+        "image_url": "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=800&q=60",
+        "badge": "SWEET DEALS", "rating": 4.8, "rating_count": 120,
+        "price_range": "₱50–160", "delivery_fee": 29, "delivery_time_min": 15,
+        "delivery_time_max": 30, "category_name": "desserts", "is_featured": False,
+    },
+]
+
+MENU_ITEMS = {
+    "The Good Bowl": [
+        ("Salmon sunshine bowl", "Lemon rice · citrus glaze", 245.00, 620,
+         "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=60",
+         "BESTSELLER", True),
+        ("Harvest crunch salad", "Crisper greens · citrus vinaigrette", 195.00, 430,
+         "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=800&q=60",
+         "FRESH PICK", False),
+        ("Homemade lemonade", "Fresh · 16oz", 65.00, 110, None, None, False),
+    ],
+    "Bun & Beyond": [
+        ("Double smash burger", "Smashed patties · secret sauce · fries",
+         189.00, 720,
+         "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=60",
+         "COMFORT PICK", True),
+        ("Crinkle-cut fries", "Golden, salted, addictive", 89.00, 340, None,
+         None, False),
+        ("Cookies & cream shake", "Hand-mixed · 12oz", 95.00, 380, None,
+         None, False),
+    ],
+    "Plazza Kitchen": [
+        ("Wood-fired margherita", "San Marzano · fior di latte", 225.00, 580,
+         "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=800&q=60",
+         "LOCAL ITALIAN", True),
+        ("Burrata rigatoni", "Pan-seared · burrata crown", 285.00, 610,
+         "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=60",
+         "CULT FAVE", False),
+    ],
+    "Kaon sa Cabadbaran": [
+        ("Pork BBQ platter", "10 sticks · atchara + rice", 180.00, 640, None,
+         "BESTSELLER", True),
+        ("Tapsilog breakfast", "Marinated beef · garlic rice · egg", 120.00,
+         550, None, "ALL-DAY SILSI", False),
+    ],
+    "Cabadbaran Sweet Spot": [
+        ("Leche flan cake slice", "Caramelized · very creamy", 90.00, 320,
+         None, "TOP PICK", True),
+        ("Brown sugar milk tea", "Minimal sugar · pearls", 85.00, 280, None,
+         None, False),
+    ],
+}
+
+PROMOS = [
+    ("HELLOCABA", "fixed", 100.00, 500.00, True,
+     "₱100 off your first order of ₱500+"),
+    ("LUNCHLOVE", "percent", 25.00, 500.00, True,
+     "Save 25% on lunch orders of ₱500+"),
+]
+
+ACCOUNTS = [
+    # (email, password, full name, phone, role, extra)
+    ("customer@cabago.ph", "Customer123", "Casey Grandma", "09123456789",
+     "customer", None),
+    ("owner@cabago.ph", "Owner12345", "Amber Goodbasket", "09123456781",
+     "restaurant", {"restaurant_name": "The Good Bowl"}),
+    ("rider@cabago.ph", "Rider12345", "Rocky Patrolla", "09123456782",
+     "rider", {"vehicle": "Motorcycle", "plate_number": "AGN-4321"}),
+    ("admin@cabago.ph", "Admin12345", "CabaGo Admin", "09123456780",
+     "admin", None),
+]
+
+
+def seed_database(with_demo_orders: bool = False) -> None:
+    # Bootstrap: creates missing tables so `python seed.py` works without
+    # running Alembic first. Alembic remains the canonical workflow
+    # (`alembic upgrade head`); create_all is idempotent.
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        _seed_definitions(db)
+        _seed_accounts(db)
+        if with_demo_orders:
+            _seed_demo_order(db)
+        db.commit()
+
+
+def _seed_definitions(db):
+    # roles
+    for name in ("customer", "restaurant", "rider", "admin"):
+        if not db.scalar(select(Role).where(Role.name == name)):
+            db.add(Role(name=name))
+    db.commit()
+
+    # categories (cravings chips — 'all' is the landing UI default chip)
+    for name, icon, order in CATEGORY_SET:
+        if not db.scalar(select(Category).where(Category.name == name)):
+            db.add(Category(name=name, icon=icon, sort_order=order))
+    db.commit()
+
+    # barangays + delivery fees (per-barangay mode ready to switch on)
+    for name in BARANGAYS:
+        if not db.scalar(select(Barangay).where(Barangay.name == name)):
+            db.add(Barangay(
+                name=name,
+                delivery_fee=29.00 if name not in NO_DELIVERY else None,
+                is_deliverable=name not in NO_DELIVERY))
+    db.commit()
+
+    # platform settings
+    for key, value in (
+        ("delivery_mode", "flat"),
+        ("service_fee", "45.00"),
+        ("rider_payout", "30.00"),
+        ("order_accept_timeout_min", "15"),
+        ("order_pickup_timeout_min", "30"),
+    ):
+        if not db.get(AppSetting, key):
+            db.add(AppSetting(key=key, value=value))
+    db.commit()
+
+    # promos
+    for code, dtype, value, min_order, active, desc in PROMOS:
+        if not db.get(PromoCode, code):
+            db.add(PromoCode(code=code, discount_type=dtype,
+                             discount_value=value, min_order=min_order,
+                             is_active=active, description=desc))
+    db.commit()
+
+    # restaurants + menu items
+    for spec in RESTAURANTS:
+        if db.scalar(select(Restaurant).where(Restaurant.name == spec["name"])):
+            continue
+        data = dict(spec)
+        category = db.scalar(
+            select(Category).where(Category.name == data.pop("category_name")))
+        db.add(Restaurant(category_id=category.id, **data))
+    db.commit()
+
+    for restaurant_name, dishes in MENU_ITEMS.items():
+        restaurant = db.scalar(
+            select(Restaurant).where(Restaurant.name == restaurant_name))
+        for name, desc, price, cal, img, tag, bestseller in dishes:
+            if not db.scalar(select(MenuItem).where(
+                    MenuItem.restaurant_id == restaurant.id,
+                    MenuItem.name == name)):
+                db.add(MenuItem(
+                    restaurant_id=restaurant.id, name=name, description=desc,
+                    price=price, calories=cal, image_url=img, tag=tag,
+                    is_bestseller=bestseller))
+    db.commit()
+
+
+def _seed_accounts(db):
+    role_map = {r.name: r for r in db.scalars(select(Role)).all()}
+
+    for email, password, full_name, phone, role_name, extra in ACCOUNTS:
+        user = db.scalar(select(User).where(User.email == email))
+        if user:
+            continue
+        user = User(full_name=full_name, email=email, phone=phone,
+                    role_id=role_map[role_name].id,
+                    password_hash=hash_password(password))
+        db.add(user)
+        db.commit()
+
+        if role_name == "customer":
+            db.add(Address(
+                user=user, label="Home", street="M.R. Palma Street",
+                apt="Purok 2", barangay="Poblacion 2",
+                city="Cabadbaran City", is_default=True))
+        elif role_name == "rider":
+            db.add(Rider(user_id=user.id, vehicle=extra["vehicle"],
+                         plate_number=extra["plate_number"]))
+        elif role_name == "restaurant" and extra:
+            restaurant = db.scalar(select(Restaurant).where(
+                Restaurant.name == extra["restaurant_name"]))
+            restaurant.owner_user_id = user.id
+        db.commit()
+
+
+def _seed_demo_order(db):
+    """A delivered 'last week lunch' order like the dashboard reorder band."""
+    user = db.scalar(select(User).where(User.email == "customer@cabago.ph"))
+    if db.scalar(select(Order).where(Order.user_id == user.id)):
+        return
+
+    restaurant = db.scalar(
+        select(Restaurant).where(Restaurant.name == "The Good Bowl"))
+    order = Order(user_id=user.id, restaurant_id=restaurant.id,
+                  status="delivered",
+                  subtotal=505.00, delivery_fee=0.00, service_fee=45.00,
+                  discount=126.25, total=423.75, promo_code="LUNCHLOVE",
+                  payment_method="cod")
+    db.add(order)
+    db.flush()
+
+    for name, qty, price in (("Salmon sunshine bowl", 1, 245.00),
+                             ("Harvest crunch salad", 1, 195.00),
+                             ("Homemade lemonade", 1, 65.00)):
+        item = db.scalar(select(MenuItem).where(
+            MenuItem.restaurant_id == restaurant.id, MenuItem.name == name))
+        db.add(OrderItem(order_id=order.id, menu_item_id=item.id,
+                         quantity=qty, unit_price=price, name_snapshot=name))
+
+    db.add(Payment(order_id=order.id, method="cod", status="paid",
+                   amount=423.75))
+    db.add(OrderStatusHistory(order_id=order.id, status="delivered",
+                              note="Enjoyed 7 days ago — reorder any time."))
+    db.commit()
+
+
+if __name__ == "__main__":
+    with_demo = os.getenv("SEED_DEMO_ORDER", "").lower() in ("1", "true", "yes")
+    seed_database(with_demo_orders=with_demo)
+    print("[OK] Seeded: roles, categories, barangays, accounts, restaurants,"
+          " dishes, promos.")
+    print("     Demo accounts:")
+    for email, password, _, _, role, _ in ACCOUNTS:
+        print(f"     [{role:10s}] {email} / {password}")

@@ -1,0 +1,1796 @@
+/// Restaurant owner portal — incoming orders with status actions,
+/// menu management (add/edit/availability), storefront settings.
+library;
+
+import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:go_router/go_router.dart";
+import "package:google_fonts/google_fonts.dart";
+
+import "../../../core/models/models.dart";
+import "../../../core/network/api_client.dart";
+import "../../../core/network/api_endpoints.dart";
+import "../../../core/theme/app_colors.dart";
+import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
+import "../../../core/utils/formatters.dart";
+import "../../../core/utils/live_poller.dart";
+import "../../../core/utils/order_status.dart";
+import "../../../core/utils/validators.dart";
+import "../../../features/auth/auth_controller.dart";
+import "../../shared/widgets/cabago_button.dart";
+import "../../shared/widgets/cards.dart";
+import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/pills.dart";
+import "../../shared/widgets/state_views.dart";
+
+/// Count of pending orders on the owner board — drives the "Incoming
+/// orders (2)" badge in both the side rail and the mobile tab row. The
+/// orders portal keeps it in sync as it polls.
+final ownerPendingCountProvider = StateProvider<int>((ref) => 0);
+
+class OwnerScreen extends ConsumerStatefulWidget {
+  const OwnerScreen({super.key});
+
+  @override
+  ConsumerState<OwnerScreen> createState() => _OwnerScreenState();
+}
+
+class _OwnerScreenState extends ConsumerState<OwnerScreen> {
+  String _tab = "orders";
+  Map<String, dynamic>? _restaurant;
+  List<dynamic> _menuItems = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await ApiClient.instance.get(ApiEndpoints.myRestaurant);
+      final view = data["restaurant"] as Map;
+      setState(() {
+        _restaurant = Map<String, dynamic>.from(view);
+        _menuItems = (view["menu_items"] as List?) ?? const [];
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e is ApiException ? e.message : "$e";
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    if (user != null && user.role != "restaurant") {
+      // Role guard already redirects; show wait state so we never render junk.
+      return const LoadingView();
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      // P4: skeleton board while the portal loads (spinner only as fallback
+      // for the role-guard path, which should redirect instantly anyway).
+      body: _loading
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Shimmer(child: ListRowsSkeleton(rows: 5)),
+            )
+          : _error != null
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: ErrorView(
+                    error: _error!,
+                    onRetry: () => _reload(),
+                  ),
+                )
+              : LayoutBuilder(builder: (context, box) {
+                  final wide = box.maxWidth > 860;
+                  return Row(
+                    children: [
+                      if (wide)
+                        SizedBox(
+                          width: 240,
+                          child: Container(
+                            color: AppColors.creamDeep,
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const BrandMark(),
+                                const SizedBox(height: 30),
+                                const Eyebrow(text: "Owner portal"),
+                                const SizedBox(height: 10),
+                                _SideTab(
+                                  icon: Icons.insights_rounded,
+                                  label: "Overview",
+                                  selected: _tab == "overview",
+                                  onTap: () => setState(() => _tab = "overview"),
+                                ),
+                                _SideTab(
+                                  icon: Icons.soup_kitchen_rounded,
+                                  label: "Incoming orders",
+                                  selected: _tab == "orders",
+                                  onTap: () => setState(() => _tab = "orders"),
+                                  badge: ref.watch(ownerPendingCountProvider),
+                                ),
+                                _SideTab(
+                                  icon: Icons.restaurant_menu_rounded,
+                                  label: "Menu",
+                                  selected: _tab == "menu",
+                                  onTap: () => setState(() => _tab = "menu"),
+                                ),
+                                _SideTab(
+                                  icon: Icons.star_rounded,
+                                  label: "Reviews",
+                                  selected: _tab == "reviews",
+                                  onTap: () => setState(() => _tab = "reviews"),
+                                ),
+                                _SideTab(
+                                  icon: Icons.storefront_rounded,
+                                  label: "Settings",
+                                  selected: _tab == "settings",
+                                  onTap: () => setState(() => _tab = "settings"),
+                                ),
+                                const Spacer(),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        onPressed: () async {
+                                          await ref
+                                              .read(authControllerProvider
+                                                  .notifier)
+                                              .logout();
+                                          if (context.mounted) {
+                                            context.go("/");
+                                          }
+                                        },
+                                        icon: const Icon(Icons.logout_rounded,
+                                            size: 16),
+                                        label: const Text("Log out",
+                                            style: TextStyle(fontSize: 13)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.white,
+                                          foregroundColor: AppColors.errorInk,
+                                          elevation: 0,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            // mobile tab switcher
+                            if (!wide)
+                              Container(
+                                color: AppColors.creamDeep,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                child: Row(
+                                  children: [
+                                    for (final t in const [
+                                      ("overview", "Stats"),
+                                      ("orders", "Orders"),
+                                      ("menu", "Menu"),
+                                      ("reviews", "Reviews"),
+                                      ("settings", "Settings"),
+                                    ])
+                                      Expanded(
+                                        child: TextButton(
+                                          onPressed: () =>
+                                              setState(() => _tab = t.$1),
+                                          child: Text(
+                                              t.$2 +
+                                                  (t.$1 == "orders" &&
+                                                          ref.watch(
+                                                                  ownerPendingCountProvider) >
+                                                              0
+                                                      ? " (${ref.watch(ownerPendingCountProvider)})"
+                                                      : ""),
+                                              style: GoogleFonts.plusJakartaSans(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: _tab == t.$1
+                                                      ? AppColors.brand
+                                                      : AppColors.muted)),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(24, 20, 24, 40),
+                                // §3b: fast cross-fade on tab switch
+                                // (plain swap under Reduce motion).
+                                child: AnimatedSwitcher(
+                                  duration: MotionPrefs.gate(context)
+                                      ? Duration.zero
+                                      : Motion.fast,
+                                  transitionBuilder: (child, animation) =>
+                                      FadeTransition(
+                                          opacity: animation, child: child),
+                                  layoutBuilder:
+                                      (currentChild, previousChildren) =>
+                                          Stack(
+                                    alignment: Alignment.topLeft,
+                                    children: [
+                                      ...previousChildren,
+                                      if (currentChild != null) currentChild,
+                                    ],
+                                  ),
+                                  child: KeyedSubtree(
+                                    key: ValueKey("owner-tab-$_tab"),
+                                    child: _tab == "overview"
+                                        ? const _OverviewTab()
+                                        : _tab == "orders"
+                                            ? _OrdersPortal(
+                                                restaurantName:
+                                                    _restaurant?["name"] as String? ??
+                                                        "Your restaurant")
+                                            : _tab == "menu"
+                                                ? _MenuPortal(
+                                                    items: _menuItems,
+                                                    restaurantId: (_restaurant?["id"]
+                                                                as num?)
+                                                        ?.toInt() ??
+                                                    0,
+                                                    onChanged: _reload)
+                                                : _tab == "reviews"
+                                                    ? _ReviewsTab(
+                                                        restaurantName:
+                                                            _restaurant?["name"]
+                                                                    as String? ??
+                                                                "your restaurant",
+                                                      )
+                                                    : _SettingsPortal(
+                                                        restaurant:
+                                                            _restaurant ?? const {},
+                                                        onChanged: _reload),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+    );
+  }
+}
+
+class _SideTab extends StatelessWidget {
+  const _SideTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.badge = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.brand : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(icon,
+                  size: 17,
+                  color: selected ? Colors.white : AppColors.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? Colors.white : AppColors.inkSoft)),
+              ),
+              if (badge > 0)
+                Container(
+                  margin: const EdgeInsets.only(left: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.white : AppColors.brand,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text("$badge",
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? AppColors.brand : Colors.white,
+                      )),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Incoming orders
+// =====================================================================
+
+class _OrdersPortal extends ConsumerStatefulWidget {
+  const _OrdersPortal({required this.restaurantName});
+
+  final String restaurantName;
+
+  @override
+  ConsumerState<_OrdersPortal> createState() => _OrdersPortalState();
+}
+
+class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
+  List<OrderModel> _orders = [];
+  String? _filter; // null = live ones first
+  bool _loading = true;
+  String? _error;
+
+  /// Board stays live: polls the kitchen list every 6 s (paused while the
+  /// tab/window is hidden). See core/utils/live_poller.dart.
+  late final LivePoller _poller = LivePoller(
+    () => _load(silent: true),
+    interval: const Duration(seconds: 6),
+  );
+
+  /// Order ids revealed by the very first load — they never flash.
+  final Set<int> _seenIds = {};
+
+  /// Orders that arrived while the screen was open: tinted + "NEW" chip
+  /// until they leave the pending/accepted state.
+  final Set<int> _flashIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _poller.start();
+  }
+
+  @override
+  void dispose() {
+    _poller.stop();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final data = await ApiClient.instance.get(ApiEndpoints.orders,
+          query: {
+            "page": 1,
+            "per_page": 30,
+            if (_filter != null) "status": _filter,
+          });
+      final fresh = [
+        for (final e in data["items"] as List? ?? const [])
+          OrderModel.fromMap((e as Map).cast<String, dynamic>()),
+      ];
+
+      // --- new-order alert ------------------------------------------------
+      final justArrived = [
+        for (final order in fresh)
+          if (!_seenIds.contains(order.id) && order.status == "pending")
+            order,
+      ];
+      _seenIds.addAll([for (final o in fresh) o.id]);
+      Set<int>? flashDelta;
+      if (silent && justArrived.isNotEmpty && mounted) {
+        // The blink-audio alert (works on web + desktop, silently ignored
+        // where haptics/sound aren't available).
+        SystemSound.play(SystemSoundType.alert);
+        flashDelta = {for (final o in justArrived) o.id};
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.showSnackBar(SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(
+            "🔔 New order #${justArrived.first.id} — ${peso(justArrived.first.total)} "
+            "· ${justArrived.first.restaurantName}",
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          backgroundColor: AppColors.brand,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _orders = fresh;
+        _flashIds.removeAll([for (final o in fresh) o.id]);
+        if (flashDelta != null) _flashIds.addAll(flashDelta);
+        if (!silent) _loading = false;
+      });
+      ref.read(ownerPendingCountProvider.notifier).state =
+          fresh.where((o) => o.status == "pending").length;
+    } catch (e) {
+      if (silent) return; // keep the board as-is; next tick retries
+      setState(() {
+        _error = e is ApiException ? e.message : "$e";
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _setStatus(OrderModel order, String status,
+      {String? note}) async {
+    try {
+      await ApiClient.instance.patch(ApiEndpoints.orderStatus(order.id), body: {
+        "status": status,
+        if (note != null && note.isNotEmpty) "note": note,
+      });
+      await _load(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  /// Reject-with-reason sheet (P1): pending orders can't silently
+  /// disappear — the customer gets the reason in their inbox + timeline.
+  Future<void> _rejectSheet(OrderModel order) async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _RejectReasonSheet(order: order),
+    );
+    if (reason == null || reason.isEmpty) return;
+    await _setStatus(order, "cancelled", note: reason);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Incoming orders",
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
+        const SizedBox(height: 4),
+        Text("Accept, cook, and send them to the riders.",
+            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final (key, label) in const [
+              (null, "All"),
+              ("pending", "Pending"),
+              ("accepted", "Accepted"),
+              ("preparing", "Cooking"),
+              ("ready_for_pickup", "Ready"),
+              ("out_for_delivery", "On the way"),
+              ("delivered", "Delivered"),
+            ])
+              CravingChip(
+                label: label,
+                icon: "",
+                selected: _filter == key,
+                onTap: () {
+                  setState(() => _filter = key);
+                  _load();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        if (_loading)
+          const PanelSkeleton()
+        else if (_error != null)
+          Text(_error!,
+              style: const TextStyle(
+                  fontSize: 13, color: AppColors.errorInk))
+        else if (_orders.isEmpty)
+          const EmptyView(
+            icon: Icons.pending_actions_rounded,
+            title: "No orders in this view",
+            message: "They'll appear the moment a customer checks out.",
+            compact: true,
+          )
+        else
+          ..._orders.map((order) => _OwnerOrderCard(
+                order: order,
+                highlight: _flashIds.contains(order.id),
+                onAdvance: () => _setStatus(
+                  order,
+                  OrderStatusMeta
+                          .nextStatus(
+                              OrderStatus.from(order.status), "restaurant")
+                          ?.apiValue ??
+                      "",
+                ),
+                onCancel: () => OrderStatus.from(order.status) ==
+                        OrderStatus.pending
+                    ? _rejectSheet(order)
+                    : _setStatus(order, "cancelled",
+                        note: "Cancelled by the restaurant."),
+              )),
+      ],
+    );
+  }
+}
+
+class _OwnerOrderCard extends StatelessWidget {
+  const _OwnerOrderCard({
+    required this.order,
+    required this.onAdvance,
+    required this.onCancel,
+    this.highlight = false,
+  });
+
+  final OrderModel order;
+  final VoidCallback onAdvance;
+  final VoidCallback onCancel;
+
+  /// True when the order just arrived (polling alert) — tinted border +
+  /// "NEW" chip until the kitchen acts on it.
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = OrderStatus.from(order.status);
+    final next = OrderStatusMeta.nextStatus(status, "restaurant");
+    final canCancel = OrderStatusMeta.canCancel(status, "restaurant") &&
+        status != OrderStatus.cancelled;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(
+            color: highlight || status == OrderStatus.pending
+                ? AppColors.brandLine
+                : AppColors.line,
+            width: highlight ? 1.6 : 1),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("#${order.id} · ${order.restaurantName}",
+                        style: const TextStyle(
+                            fontSize: 14.5, fontWeight: FontWeight.w800)),
+                    if (order.customerNote != null &&
+                        order.customerNote!.isNotEmpty)
+                      Text("Note: ${order.customerNote}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12.5, color: AppColors.inkSoft)),
+                  ],
+                ),
+              ),
+              if (highlight) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.brand,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text("NEW",
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: .5)),
+                ),
+                const SizedBox(width: 8),
+              ],
+              StatusPill(label: status.label, color: status.pillColor, small: true),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...order.items.map((item) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    Text("${item.quantity}×",
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.brand)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(item.name ?? "",
+                          style: const TextStyle(fontSize: 13)),
+                    ),
+                    Text(pesoCompact(item.unitPrice * item.quantity),
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              )),
+          const SizedBox(height: 8),
+          const Divider(color: AppColors.line),
+          Row(
+            children: [
+              Text(formatRelative(order.placedAt),
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.muted)),
+              const Spacer(),
+              Text(peso(order.total),
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          if (status == OrderStatus.pending && order.acceptBy != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  "⏳ Auto-cancels at ${formatClock(order.acceptBy)}"
+                  " if it isn't accepted",
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.errorInk)),
+            ),
+          if (next != null || canCancel) ...[
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (canCancel)
+                  CabagoButton(
+                    label: status == OrderStatus.pending ? "Reject" : "Cancel",
+                    style: CabagoButtonStyle.dangerGhost,
+                    small: true,
+                    onPressed: onCancel,
+                  ),
+                if (next != null) ...[
+                  const SizedBox(width: 10),
+                  CabagoButton(
+                    label:
+                        (next == OrderStatus.accepted ? "Accept order" : next.label),
+                    small: true,
+                    onPressed: onAdvance,
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Bottom sheet for rejecting a pending order with a reason (P1).
+/// Chips fill the note field; "Other" leaves it free-form. Popping with
+/// empty text means "dismissed — no action".
+class _RejectReasonSheet extends StatefulWidget {
+  const _RejectReasonSheet({required this.order});
+
+  final OrderModel order;
+
+  static const List<String> _chips = [
+    "Out of stock",
+    "Too busy right now",
+    "Closing soon",
+    "Other…",
+  ];
+
+  @override
+  State<_RejectReasonSheet> createState() => _RejectReasonSheetState();
+}
+
+class _RejectReasonSheetState extends State<_RejectReasonSheet> {
+  String? _selected;
+  final _otherController = TextEditingController();
+
+  @override
+  void dispose() {
+    _otherController.dispose();
+    super.dispose();
+  }
+
+  void _pop() {
+    final reason = _selected == "Other…"
+        ? _otherController.text.trim()
+        : _selected ?? "";
+    if (reason.isEmpty) {
+      Navigator.of(context).pop(); // dismissed
+    } else {
+      Navigator.of(context).pop(reason);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reasonReady = _selected != null &&
+        (_selected != "Other…" || _otherController.text.trim().isNotEmpty);
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 18,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 18,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("Reject order #${widget.order.id}",
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            "The customer is told why, in their inbox and order timeline.",
+            style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final chip in _RejectReasonSheet._chips)
+                GestureDetector(
+                  onTap: () => setState(() => _selected = chip),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: _selected == chip
+                          ? AppColors.brand
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                          color: _selected == chip
+                              ? AppColors.brand
+                              : AppColors.line),
+                    ),
+                    child: Text(chip,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              _selected == chip ? Colors.white : AppColors.inkSoft,
+                        )),
+                  ),
+                ),
+            ],
+          ),
+          if (_selected == "Other…") ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _otherController,
+              autofocus: true,
+              maxLines: 2,
+              maxLength: 200,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: "Tell the customer what happened…",
+                counterText: "",
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text("Never mind"),
+              ),
+              const SizedBox(width: 8),
+              CabagoButton(
+                label: "Reject order",
+                style: CabagoButtonStyle.dangerGhost,
+                small: true,
+                onPressed: reasonReady ? _pop : null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Menu management
+// =====================================================================
+
+class _MenuPortal extends StatelessWidget {
+  const _MenuPortal({
+    required this.items,
+    required this.restaurantId,
+    required this.onChanged,
+  });
+
+  final List<dynamic> items;
+  final int restaurantId;
+  final VoidCallback onChanged;
+
+  Future<void> _toggle(Map item, bool available, BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ApiClient.instance.patch(
+          ApiEndpoints.menuItemAvailability((item["id"] as num).toInt()),
+          body: {"is_available": available});
+      onChanged();
+    } catch (e) {
+      showOwnerSnack(messenger, e);
+    }
+  }
+
+  void showOwnerSnack(ScaffoldMessengerState messenger, Object e) {
+    messenger.showSnackBar(SnackBar(
+      content: Text(e is ApiException ? e.message : "$e",
+          style: const TextStyle(fontSize: 13)),
+      backgroundColor: AppColors.errorInk,
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text("Menu",
+                style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.02)),
+            const Spacer(),
+            CabagoButton(
+              label: "New dish",
+              icon: Icons.add_rounded,
+              small: true,
+              onPressed: () async {
+                final changed = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => _MenuItemDialog(
+                      restaurantId: restaurantId, existing: null),
+                );
+                if (changed == true) onChanged();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text("Mark things off when the kitchen runs dry.",
+            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 18),
+        if (items.isEmpty)
+          const EmptyView(
+            icon: Icons.restaurant_menu_rounded,
+            title: "No dishes yet",
+            message: "Add your first dish and it goes live instantly.",
+            compact: true,
+          )
+        else
+          ...items.map<Widget>((raw) {
+            final item = MenuItem.fromMap((raw as Map).cast<String, dynamic>());
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                boxShadow: AppShadows.soft,
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: FoodImage(url: item.imageUrl)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name,
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13.5, fontWeight: FontWeight.w800)),
+                        Text(item.description ?? "",
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.muted)),
+                        const SizedBox(height: 2),
+                        Text(pesoCompact(item.price),
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w800,
+                                color: AppColors.brand)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Transform.scale(
+                    scale: 0.85,
+                    child: Switch(
+                      value: item.isAvailable,
+                      activeThumbColor: AppColors.brand,
+                      onChanged: (v) => _toggle(raw, v, context),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () async {
+                      final changed = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => _MenuItemDialog(
+                            restaurantId: restaurantId, existing: item),
+                      );
+                      if (changed == true) onChanged();
+                    },
+                    iconSize: 17,
+                    icon: const Icon(Icons.edit_outlined,
+                        color: AppColors.muted),
+                  ),
+                  IconButton(
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        await ApiClient.instance
+                            .delete(ApiEndpoints.menuItem(item.id));
+                        onChanged();
+                      } catch (e) {
+                        showOwnerSnack(messenger, e);
+                      }
+                    },
+                    iconSize: 17,
+                    icon: const Icon(Icons.delete_outline_rounded,
+                        color: AppColors.muted),
+                  ),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _MenuItemDialog extends StatefulWidget {
+  const _MenuItemDialog({required this.restaurantId, required this.existing});
+
+  final int restaurantId;
+  final MenuItem? existing;
+
+  @override
+  State<_MenuItemDialog> createState() => _MenuItemDialogState();
+}
+
+class _MenuItemDialogState extends State<_MenuItemDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late final TextEditingController _price;
+  late final TextEditingController _tag;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.existing?.name ?? "");
+    _description =
+        TextEditingController(text: widget.existing?.description ?? "");
+    _price = TextEditingController(
+        text: widget.existing == null
+            ? ""
+            : (widget.existing!.price.toString()));
+    _tag = TextEditingController(text: widget.existing?.tag ?? "");
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _price.dispose();
+    _tag.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (Validators.notEmpty(_name.text, "Dish name", min: 2) != null ||
+        Validators.menuPrice(_price.text) != null) {
+      return;
+    }
+    final body = {
+      "name": _name.text.trim(),
+      "description": _description.text.trim(),
+      "price": double.tryParse(
+              _price.text.trim().replaceFirst("₱", "")) ??
+          0,
+      if (_tag.text.trim().isNotEmpty) "tag": _tag.text.trim(),
+    };
+    try {
+      if (widget.existing == null) {
+        await ApiClient.instance.post(ApiEndpoints.menuItems,
+            body: {...body, "restaurant_id": widget.restaurantId});
+      } else {
+        await ApiClient.instance
+            .patch(ApiEndpoints.menuItem(widget.existing!.id), body: body);
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e is ApiException ? e.message : "$e",
+              style: const TextStyle(fontSize: 13)),
+          backgroundColor: AppColors.errorInk,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Text(widget.existing == null ? "New dish" : "Edit dish",
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _Field(controller: _name, label: "Dish name", hint: "Salmon sunshine bowl"),
+              const SizedBox(height: 10),
+              _Field(
+                  controller: _description,
+                  label: "Description",
+                  hint: "Lemon rice · 620 cal"),
+              const SizedBox(height: 10),
+              _Field(controller: _price, label: "Price (₱, optional)", hint: "245", isNumber: true),
+              const SizedBox(height: 10),
+              _Field(controller: _tag, label: "Tag pill (optional)", hint: "BESTSELLER"),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text("Cancel"),
+        ),
+        ElevatedButton(
+          onPressed: _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.brand,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text("Save dish"),
+        ),
+      ],
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.isNumber = false,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final bool isNumber;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      keyboardType: isNumber ? TextInputType.number : null,
+      style: const TextStyle(fontSize: 13.5),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        isDense: true,
+        floatingLabelStyle: const TextStyle(color: AppColors.brand),
+        focusedBorder: const OutlineInputBorder(
+            borderSide: BorderSide(color: AppColors.brand)),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Settings
+// =====================================================================
+
+class _SettingsPortal extends ConsumerStatefulWidget {
+  const _SettingsPortal({required this.restaurant, required this.onChanged});
+
+  final Map<String, dynamic> restaurant;
+  final VoidCallback onChanged;
+
+  @override
+  ConsumerState<_SettingsPortal> createState() => _SettingsPortalState();
+}
+
+class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late final TextEditingController _deliveryFee;
+  late final TextEditingController _timeMin;
+  late final TextEditingController _timeMax;
+  bool _saving = false;
+  String? _msg;
+  bool _isErr = false;
+  bool get _isOpen => (widget.restaurant["is_open"] ?? true) == true;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.restaurant["name"] ?? "");
+    _description =
+        TextEditingController(text: widget.restaurant["description"] ?? "");
+    _deliveryFee = TextEditingController(
+        text: "${(widget.restaurant["delivery_fee"] ?? 0)}");
+    _timeMin = TextEditingController(
+        text: "${widget.restaurant["delivery_time_min"] ?? 20}");
+    _timeMax = TextEditingController(
+        text: "${widget.restaurant["delivery_time_max"] ?? 40}");
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _deliveryFee.dispose();
+    _timeMin.dispose();
+    _timeMax.dispose();
+    super.dispose();
+  }
+
+  Future<void> _patch(Map<String, dynamic> body) async {
+    final id = (widget.restaurant["id"] as num).toInt();
+    setState(() {
+      _saving = true;
+      _msg = null;
+    });
+    try {
+      await ApiClient.instance.patch(ApiEndpoints.restaurant(id), body: body);
+      widget.onChanged();
+      setState(() {
+        _isErr = false;
+        _msg = "Saved.";
+      });
+    } catch (e) {
+      setState(() {
+        _isErr = true;
+        _msg = e is ApiException ? e.message : "$e";
+      });
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Storefront settings",
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
+        const SizedBox(height: 18),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text("Open for orders",
+                            style: TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w800)),
+                        Text(
+                            "Close it whenever the kitchen needs to catch up.",
+                            style: TextStyle(
+                                fontSize: 12, color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                  Transform.scale(
+                    scale: 0.9,
+                    child: Switch(
+                      value: _isOpen,
+                      activeThumbColor: _isOpen
+                          ? AppColors.successInk
+                          : AppColors.errorInk,
+                      onChanged: (v) => _patch({"is_open": v}),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _Field(controller: _name, label: "Restaurant name", hint: "The Good Bowl"),
+              const SizedBox(height: 10),
+              _Field(
+                  controller: _description,
+                  label: "Description",
+                  hint: "Healthy bowls and feel-good food"),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                      child: _Field(
+                          controller: _deliveryFee,
+                          label: "Delivery fee (₱)",
+                          hint: "0 = free",
+                          isNumber: true)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: _Field(
+                          controller: _timeMin,
+                          label: "ETA min",
+                          hint: "20",
+                          isNumber: true)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: _Field(
+                          controller: _timeMax,
+                          label: "ETA max",
+                          hint: "40",
+                          isNumber: true)),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_msg != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(_msg!,
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _isErr
+                              ? AppColors.errorInk
+                              : AppColors.successInk)),
+                ),
+              CabagoButton(
+                label: _saving ? "Saving…" : "Save storefront",
+                small: true,
+                onPressed: _saving ? null : () => _patch({
+                      "name": _name.text.trim(),
+                      "description": _description.text.trim(),
+                      "delivery_fee":
+                          double.tryParse(_deliveryFee.text.trim()) ?? 0,
+                      "delivery_time_min":
+                          int.tryParse(_timeMin.text.trim()) ?? 20,
+                      "delivery_time_max":
+                          int.tryParse(_timeMax.text.trim()) ?? 40,
+                    }),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// =====================================================================
+// Overview — owner dashboard numbers (P3)
+// =====================================================================
+
+class _OverviewTab extends StatefulWidget {
+  const _OverviewTab();
+
+  @override
+  State<_OverviewTab> createState() => _OverviewTabState();
+}
+
+class _OverviewTabState extends State<_OverviewTab> {
+  Map<String, dynamic>? _stats;
+  bool _loading = true;
+  String? _error;
+
+  /// Quiet refresh every 12 s — the tiles stay current while the
+  /// kitchen keeps working (paused when the tab/window is hidden).
+  late final LivePoller _poller = LivePoller(
+    () => _load(silent: true),
+    interval: const Duration(seconds: 12),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _poller.start();
+  }
+
+  @override
+  void dispose() {
+    _poller.stop();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final data = await ApiClient.instance.get(ApiEndpoints.myRestaurantStats);
+      if (!mounted) return;
+      setState(() {
+        _stats = Map<String, dynamic>.from(data as Map);
+        _loading = false;
+      });
+    } catch (e) {
+      if (silent) return; // keep last good numbers; next tick retries
+      setState(() {
+        _error = e is ApiException ? e.message : "$e";
+        _loading = false;
+      });
+    }
+  }
+
+  int _num(String key) => (_stats?[key] as num?)?.toInt() ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Overview",
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
+        const SizedBox(height: 4),
+        Text("How the kitchen is doing, at a glance.",
+            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 18),
+        if (_loading)
+          const PanelSkeleton()
+        else if (_error != null)
+          Text(_error!,
+              style: const TextStyle(fontSize: 13, color: AppColors.errorInk))
+        else ...[
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _StatTile(
+                label: "Orders today",
+                value: "${_num("today_orders")}",
+                tint: AppColors.brand,
+              ),
+              _StatTile(
+                label: "Delivered revenue",
+                value: peso(_num("revenue").toDouble()),
+                tint: AppColors.successInk,
+              ),
+              _StatTile(
+                label: "Needs you",
+                value: "${_num("needs_accept")}",
+                tint: _num("needs_accept") > 0
+                    ? AppColors.errorInk
+                    : AppColors.successInk,
+              ),
+              _StatTile(
+                label: "Rating",
+                value:
+                    "${_num("rating").toDouble().toStringAsFixed(1)} ★",
+                tint: AppColors.brand,
+                sub: "${_num("rating_count")} reviews",
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              boxShadow: AppShadows.soft,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text("Order status mix",
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                for (final (key, label) in const [
+                  ("pending", "Pending"),
+                  ("accepted", "Accepted"),
+                  ("preparing", "Cooking"),
+                  ("ready_for_pickup", "Ready for pickup"),
+                  ("out_for_delivery", "On the way"),
+                  ("delivered", "Delivered"),
+                  ("cancelled", "Cancelled"),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 120,
+                          child: Text(label,
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: AppColors.inkSoft)),
+                        ),
+                        Expanded(
+                          child: Container(
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: AppColors.line,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: _mixFraction(key),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: key == "cancelled"
+                                        ? AppColors.errorInk
+                                        : AppColors.brand,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 28,
+                          child: Text("${_num(key)}",
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              boxShadow: AppShadows.soft,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text("Menu health",
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Text(_menuHealthLine,
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.muted)),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  double _mixFraction(String key) {
+    final total = _num("orders");
+    if (total <= 0) return 0;
+    return (_num(key) / total).clamp(0.0, 1.0);
+  }
+
+  String get _menuHealthLine {
+    final busy = (_stats?["busy_extra_minutes"] as num?)?.toInt() ?? 0;
+    return "${_num("menu_items")} dishes live · "
+        "${_num("unavailable_items")} marked unavailable"
+        "${busy > 0 ? " · +$busy min busy delay on ETAs" : ""}";
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.label,
+    required this.value,
+    required this.tint,
+    this.sub,
+  });
+
+  final String label;
+  final String value;
+  final Color tint;
+  final String? sub;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 172,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.line),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label.toUpperCase(),
+              style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .6,
+                  color: AppColors.muted)),
+          const SizedBox(height: 8),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w800, color: tint)),
+          if (sub != null)
+            Text(sub!,
+                style:
+                    const TextStyle(fontSize: 11, color: AppColors.muted)),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Reviews — what customers say about the food (P3)
+// =====================================================================
+
+class _ReviewsTab extends StatefulWidget {
+  const _ReviewsTab({required this.restaurantName});
+
+  final String restaurantName;
+
+  @override
+  State<_ReviewsTab> createState() => _ReviewsTabState();
+}
+
+class _ReviewsTabState extends State<_ReviewsTab> {
+  List<Map<String, dynamic>> _reviews = [];
+  int _page = 1;
+  int _pages = 1;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await ApiClient.instance.get(ApiEndpoints.myRestaurantReviews,
+          query: {"page": 1, "per_page": 10});
+      if (!mounted) return;
+      setState(() {
+        _reviews = [
+          for (final e in data["items"] as List? ?? const [])
+            (e as Map).cast<String, dynamic>(),
+        ];
+        _page = (data["page"] as num?)?.toInt() ?? 1;
+        _pages = (data["pages"] as num?)?.toInt() ?? 1;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e is ApiException ? e.message : "$e";
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    setState(() => _loadingMore = true);
+    try {
+      final data =
+          await ApiClient.instance.get(ApiEndpoints.myRestaurantReviews,
+              query: {"page": _page + 1, "per_page": 10});
+      if (!mounted) return;
+      setState(() {
+        _reviews.addAll([
+          for (final e in data["items"] as List? ?? const [])
+            (e as Map).cast<String, dynamic>(),
+        ]);
+        _page = (data["page"] as num?)?.toInt() ?? _page;
+        _pages = (data["pages"] as num?)?.toInt() ?? _pages;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Reviews",
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
+        const SizedBox(height: 4),
+        Text("What $restaurantName customers say after delivery.",
+            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 18),
+        if (_loading)
+          const PanelSkeleton()
+        else if (_error != null)
+          Text(_error!,
+              style: const TextStyle(fontSize: 13, color: AppColors.errorInk))
+        else if (_reviews.isEmpty)
+          const EmptyView(
+            icon: Icons.star_rounded,
+            title: "No reviews yet",
+            message: "Deliver an order and customers can rate it.",
+            compact: true,
+          )
+        else ...[
+          ..._reviews.map(_ReviewCard.new),
+          if (_page < _pages) ...[
+            const SizedBox(height: 6),
+            Center(
+              child: CabagoButton(
+                label: _loadingMore ? "Loading…" : "Load more",
+                style: CabagoButtonStyle.ghost,
+                small: true,
+                onPressed: _loadingMore ? null : _loadMore,
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  String get restaurantName => widget.restaurantName;
+}
+
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard(this.review);
+
+  final Map<String, dynamic> review;
+
+  @override
+  Widget build(BuildContext context) {
+    final rating = (review["rating"] as num?)?.toInt() ?? 0;
+    final dishes = (review["dishes"] as List?)?.cast<String>() ?? const [];
+    final comment = review["comment"] as String?;
+    final customer = review["customer_name"] as String? ?? "Customer";
+    final createdAt = review["created_at"] as String?;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                "★" * rating + "☆" * (5 - rating).clamp(0, 5),
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.brand, letterSpacing: 2),
+              ),
+              const Spacer(),
+              if (createdAt != null)
+                Text(formatRelative(createdAt),
+                    style: const TextStyle(
+                        fontSize: 11.5, color: AppColors.muted)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(comment ?? "(No comment — stars only.)",
+              style: TextStyle(
+                  fontSize: 13,
+                  color: comment == null
+                      ? AppColors.muted
+                      : AppColors.inkSoft)),
+          const SizedBox(height: 8),
+          Text(
+            [
+              customer,
+              if (dishes.isNotEmpty) "· ${dishes.join(", ")}",
+              if ((review["order_id"] as num?) != null)
+                "· order #${review["order_id"]}",
+            ].join(" "),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}

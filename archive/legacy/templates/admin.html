@@ -1,0 +1,318 @@
+{% extends "base.html" %}
+{% block title %}Admin console &middot; CabaGo{% endblock %}
+
+{% block content %}
+<header class="admin-topbar">
+    <a class="brand" href="{{ url_for('landing') }}"><span class="brand-badge">&#127968;</span><span>Caba<em>Go</em></span></a>
+    <span class="admin-flag">&#128737; ADMIN CONSOLE</span>
+    <nav class="admin-topnav">
+        <a href="{{ url_for('dashboard') }}">&#127869; Shop view</a>
+        <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="linklike">&#8592; Log out</button>
+        </form>
+    </nav>
+</header>
+
+<main class="admin-wrap">
+    <p class="auth-eyebrow-2">KITCHEN OVERLORD MODE</p>
+    <h1>Good food, managed.</h1>
+    <p class="admin-sub">Everything happening on CabaGo, in one place.</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+            <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <!-- Stats -->
+    <div class="stat-grid">
+        <div class="stat-card"><b>{{ stats.users }}</b><small>users</small><span>{{ stats.admins }} admin{{ '' if stats.admins == 1 else 's' }}</span></div>
+        <div class="stat-card"><b>{{ stats.restaurants }}</b><small>restaurants</small><span>{{ stats.dishes }} dishes</span></div>
+        <div class="stat-card"><b>{{ stats.orders }}</b><small>orders total</small><span>{{ stats.open_orders }} in progress</span></div>
+        <div class="stat-card"><b>&#8369;{{ '%.2f'|format(stats.revenue|float) }}</b><small>delivered revenue</small><span>paid &amp; happy</span></div>
+    </div>
+
+    <!-- Users -->
+    <section class="admin-section" id="users">
+        <div class="section-head">
+            <div><h2>People</h2><p class="sub">Promote trusted teammates to admin, or remove accounts.</p></div>
+        </div>
+        <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>#</th><th>User</th><th>Phone</th><th>Orders</th><th>Spent</th><th>Role</th><th></th><th></th></tr></thead>
+            <tbody>
+            {% for u in users %}
+                <tr>
+                    <td class="dim">{{ u.id }}</td>
+                    <td><b>{{ u.full_name }}</b><br><small class="dim">{{ u.email }}</small></td>
+                    <td class="dim">{{ u.phone or '&mdash;'|safe }}</td>
+                    <td>{{ u.order_count }}</td>
+                    <td>&#8369;{{ '%.2f'|format(u.total_spent|float) }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_set_role', user_id=u.id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <select name="role" class="role-select">
+                                <option value="customer" {{ 'selected' if u.role == 'customer' }}>customer</option>
+                                <option value="admin" {{ 'selected' if u.role == 'admin' }}>admin</option>
+                            </select>
+                            <button class="btn-mini" {% if u.id == session.get('user_id') %}disabled title="You can't change your own role"{% endif %}>Save</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_delete_user', user_id=u.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini danger" {% if u.id == session.get('user_id') %}disabled title="You can't delete yourself"{% endif %}>Delete</button>
+                        </form>
+                    </td>
+                    <td>{% if u.role == 'admin' %}<span class="role-chip">&#128737; admin</span>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <!-- Restaurants -->
+    <section class="admin-section" id="restaurants">
+        <div class="section-head">
+            <div><h2>Restaurants</h2><p class="sub">Partner shops on the platform.</p></div>
+            <details class="add-box">
+                <summary>&#65291; Add restaurant</summary>
+                <form method="post" action="{{ url_for('admin_add_restaurant') }}" class="grid-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Name<input name="name" required placeholder="The Good Bowl"></label>
+                    <label>Category
+                        <select name="category">
+                            <option value="all">all</option><option value="burgers">burgers</option>
+                            <option value="pizza">pizza</option><option value="healthy">healthy</option>
+                            <option value="asian">asian</option><option value="desserts">desserts</option>
+                        </select>
+                    </label>
+                    <label>Cuisine tags<input name="tags" placeholder="Healthy · Bowls · Feel-good food"></label>
+                    <label>Price range<input name="price_range" placeholder="&#8369;100&#8211;250"></label>
+                    <label>Delivery fee (&#8369;)<input name="delivery_fee" type="number" step="0.01" min="0" value="0"></label>
+                    <label>ETA min (minutes)<input name="delivery_time_min" type="number" value="20"></label>
+                    <label>ETA max (minutes)<input name="delivery_time_max" type="number" value="30"></label>
+                    <label>Rating<input name="rating" type="number" step="0.1" min="0" max="5" value="4.5"></label>
+                    <label>Rating count<input name="rating_count" type="number" min="0" value="0"></label>
+                    <label>Badge<input name="badge" placeholder="LOCAL FAVORITE"></label>
+                    <label class="wide">Image URL<input name="image_url" placeholder="https://images.unsplash.com/..."></label>
+                    <label class="wide">Description<input name="description" placeholder="Feel-good bowls made with market-fresh ingredients."></label>
+                    <label class="check"><input type="checkbox" name="is_featured"> Show in Neighborhood favorites</label>
+                    <button class="btn btn-primary btn-sm">Add restaurant</button>
+                </form>
+            </details>
+        </div>
+        <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>#</th><th>Restaurant</th><th>Category</th><th>Rating</th><th>Delivery</th><th>Dishes</th><th></th></tr></thead>
+            <tbody>
+            {% for r in restaurants %}
+                <tr>
+                    <td class="dim">{{ r.id }}</td>
+                    <td><b>{{ r.name }}</b><br><small class="dim">{{ r.tags }}</small></td>
+                    <td>{{ r.category }}</td>
+                    <td><span class="stars">&#9733;</span> {{ r.rating }} ({{ r.rating_count }})</td>
+                    <td>&#8369;{{ '%.2f'|format(r.delivery_fee|float) }} &middot; {{ r.delivery_time_min }}&ndash;{{ r.delivery_time_max }} min</td>
+                    <td>{{ r.item_count }}</td>
+                    <td class="row-actions">
+                        <details class="row-edit">
+                            <summary>Edit</summary>
+                            <form method="post" action="{{ url_for('admin_edit_restaurant', restaurant_id=r.id) }}" class="grid-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <label>Name<input name="name" value="{{ r.name }}" required></label>
+                                <label>Category
+                                    <select name="category">
+                                        {% for c in ['all', 'burgers', 'pizza', 'healthy', 'asian', 'desserts'] %}
+                                        <option value="{{ c }}" {{ 'selected' if r.category == c }}>{{ c }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </label>
+                                <label>Cuisine tags<input name="tags" value="{{ r.tags }}"></label>
+                                <label>Price range<input name="price_range" value="{{ r.price_range }}"></label>
+                                <label>Delivery fee (&#8369;)<input name="delivery_fee" type="number" step="0.01" min="0" value="{{ r.delivery_fee }}"></label>
+                                <label>ETA min<input name="delivery_time_min" type="number" value="{{ r.delivery_time_min }}"></label>
+                                <label>ETA max<input name="delivery_time_max" type="number" value="{{ r.delivery_time_max }}"></label>
+                                <label>Rating<input name="rating" type="number" step="0.1" min="0" max="5" value="{{ r.rating }}"></label>
+                                <label>Rating count<input name="rating_count" type="number" min="0" value="{{ r.rating_count }}"></label>
+                                <label>Badge<input name="badge" value="{{ r.badge }}"></label>
+                                <label class="wide">Image URL<input name="image_url" value="{{ r.image_url }}"></label>
+                                <label class="wide">Description<input name="description" value="{{ r.description }}"></label>
+                                <label class="check"><input type="checkbox" name="is_featured" {{ 'checked' if r.is_featured }}> Featured</label>
+                                <button class="btn btn-primary btn-sm">Save changes</button>
+                            </form>
+                        </details>
+                        <form method="post" action="{{ url_for('admin_delete_restaurant', restaurant_id=r.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <!-- Menu items -->
+    <section class="admin-section" id="menu">
+        <div class="section-head">
+            <div><h2>Menu items</h2><p class="sub">Every dish on every menu.</p></div>
+            <details class="add-box">
+                <summary>&#65291; Add dish</summary>
+                <form method="post" action="{{ url_for('admin_add_dish') }}" class="grid-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Restaurant
+                        <select name="restaurant_id">
+                            {% for r in restaurants %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label>Name<input name="name" required placeholder="Salmon sunshine bowl"></label>
+                    <label>Price (&#8369;)<input name="price" type="number" step="0.01" min="0" required placeholder="245.00"></label>
+                    <label>Calories<input name="calories" type="number" min="0" placeholder="620"></label>
+                    <label>Tag<input name="tag" placeholder="BESTSELLER"></label>
+                    <label class="wide">Image URL<input name="image_url" placeholder="https://images.unsplash.com/..."></label>
+                    <label class="wide">Description<input name="description" placeholder="Lemon rice · citrus glaze"></label>
+                    <label class="check"><input type="checkbox" name="is_bestseller"> Mark as bestseller</label>
+                    <button class="btn btn-primary btn-sm">Add dish</button>
+                </form>
+            </details>
+        </div>
+        <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>#</th><th>Dish</th><th>Restaurant</th><th>Price</th><th>Tag</th><th></th></tr></thead>
+            <tbody>
+            {% for m in dishes %}
+                <tr>
+                    <td class="dim">{{ m.id }}</td>
+                    <td><b>{{ m.name }}</b><br><small class="dim">{{ m.description }}</small></td>
+                    <td>{{ m.restaurant_name }}</td>
+                    <td>&#8369;{{ '%.2f'|format(m.price|float) }}</td>
+                    <td>{% if m.tag %}<span class="tag-chip">{{ m.tag }}</span>{% else %}<span class="dim">&mdash;</span>{% endif %}</td>
+                    <td class="row-actions">
+                        <details class="row-edit">
+                            <summary>Edit</summary>
+                            <form method="post" action="{{ url_for('admin_edit_dish', dish_id=m.id) }}" class="grid-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <label>Restaurant
+                                    <select name="restaurant_id">
+                                        {% for r in restaurants %}<option value="{{ r.id }}" {{ 'selected' if m.restaurant_id == r.id }}>{{ r.name }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                                <label>Name<input name="name" value="{{ m.name }}" required></label>
+                                <label>Price (&#8369;)<input name="price" type="number" step="0.01" min="0" value="{{ m.price }}" required></label>
+                                <label>Calories<input name="calories" type="number" min="0" value="{{ m.calories }}"></label>
+                                <label>Tag<input name="tag" value="{{ m.tag }}"></label>
+                                <label class="wide">Image URL<input name="image_url" value="{{ m.image_url }}"></label>
+                                <label class="wide">Description<input name="description" value="{{ m.description }}"></label>
+                                <label class="check"><input type="checkbox" name="is_bestseller" {{ 'checked' if m.is_bestseller }}> Bestseller</label>
+                                <button class="btn btn-primary btn-sm">Save changes</button>
+                            </form>
+                        </details>
+                        <form method="post" action="{{ url_for('admin_delete_dish', dish_id=m.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <!-- Orders -->
+    <section class="admin-section" id="orders">
+        <div class="section-head">
+            <div><h2>Orders</h2><p class="sub">Move orders through the kitchen, or remove mistakes.</p></div>
+        </div>
+        <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>#</th><th>Customer</th><th>Restaurant</th><th>Items</th><th>Total</th><th>Placed</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            {% for o in orders %}
+                <tr>
+                    <td class="dim">#{{ o.id }}</td>
+                    <td><b>{{ o.customer_name }}</b></td>
+                    <td>{{ o.restaurant_name or '&mdash;'|safe }}</td>
+                    <td><small>{{ o.items_summary or '&mdash;'|safe }}</small></td>
+                    <td>&#8369;{{ '%.2f'|format(o.total|float) }}</td>
+                    <td class="dim">{{ o.placed_at.strftime('%b %d, %H:%M') }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_order_status', order_id=o.id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <select name="status" class="role-select status-{{ o.status }}">
+                                {% for s in statuses %}
+                                <option value="{{ s }}" {{ 'selected' if o.status == s }}>{{ s.replace('_', ' ') }}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="btn-mini">Update</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_delete_order', order_id=o.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <!-- Promo codes -->
+    <section class="admin-section" id="promos">
+        <div class="section-head">
+            <div><h2>Promo codes</h2><p class="sub">HELLOCABA, LUNCHLOVE, and whatever you invent next.</p></div>
+            <details class="add-box">
+                <summary>&#65291; Add promo</summary>
+                <form method="post" action="{{ url_for('admin_add_promo') }}" class="grid-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Code<input name="code" required placeholder="FREESHIP" style="text-transform:uppercase"></label>
+                    <label>Type
+                        <select name="discount_type">
+                            <option value="percent">percent (%)</option>
+                            <option value="fixed">fixed (&#8369;)</option>
+                        </select>
+                    </label>
+                    <label>Value<input name="discount_value" type="number" step="0.01" min="0.01" required placeholder="100"></label>
+                    <label>Min order (&#8369;)<input name="min_order" type="number" step="0.01" min="0" value="0"></label>
+                    <label class="wide">Description<input name="description" placeholder="Free delivery all October"></label>
+                    <button class="btn btn-primary btn-sm">Add promo</button>
+                </form>
+            </details>
+        </div>
+        <div class="table-scroll">
+        <table class="admin-table">
+            <thead><tr><th>Code</th><th>Discount</th><th>Min order</th><th>Status</th><th>Description</th><th></th><th></th></tr></thead>
+            <tbody>
+            {% for p in promos %}
+                <tr>
+                    <td><b>{{ p.code }}</b></td>
+                    <td>{% if p.discount_type == 'percent' %}{{ p.discount_value|int }}% off{% else %}&#8369;{{ '%.2f'|format(p.discount_value|float) }} off{% endif %}</td>
+                    <td>&#8369;{{ '%.2f'|format(p.min_order|float) }}</td>
+                    <td>{% if p.is_active %}<span class="chip-ok">active</span>{% else %}<span class="chip-off">paused</span>{% endif %}</td>
+                    <td class="dim"><small>{{ p.description }}</small></td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_toggle_promo', code=p.code) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini">{{ 'Pause' if p.is_active else 'Activate' }}</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form method="post" action="{{ url_for('admin_delete_promo', code=p.code) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="btn-mini danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+</main>
+{% endblock %}

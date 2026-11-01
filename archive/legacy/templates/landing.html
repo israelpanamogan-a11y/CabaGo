@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}CabaGo — Food delivery from your neighborhood{% endblock %}
+
+{% block content %}
+<div class="promo-bar">
+    &#127860; A little welcome treat: get &#8369;100 off your first order. Use <b>&nbsp;HELLOCABA&nbsp;</b>&#8594;
+</div>
+
+<header class="site-header">
+    <a class="brand" href="{{ url_for('landing') }}">
+        <span class="brand-badge">&#127968;</span>
+        <span>Caba<em>Go</em></span>
+    </a>
+    <nav class="site-nav">
+        <a href="#cravings">Discover</a>
+        <a href="#favorites">Restaurants</a>
+        <a href="#steps">How it works</a>
+        <a href="#footer">Become a partner</a>
+    </nav>
+    <div class="header-actions">
+        <a class="quiet-link" href="{{ url_for('login_page') }}">Log in</a>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('register') }}">Sign up</a>
+    </div>
+</header>
+
+<!-- Hero -->
+<section class="hero">
+    <div>
+        <span class="eyebrow">&#128205; LOCAL FAVORITES. AT YOUR DOOR.</span>
+        <h1>Your next great<br><span class="accent">bite, delivered.</span></h1>
+        <p class="lede">From your neighborhood favorites to your next food obsession. Freshly made, happily delivered.</p>
+
+        <form class="address-form" action="#favorites">
+            <span class="loc">&#128205;<input type="text" placeholder="Enter your delivery address" aria-label="Delivery address"></span>
+            <button type="submit" class="btn btn-primary">Find food &nbsp;&#8594;</button>
+        </form>
+        <button type="button" class="use-loc">&#128170; Use my current location</button>
+
+        <div class="stats-row">
+            <span class="stars">&#9733;&#9733;&#9733;&#9733;&#9734;</span>
+            <small><b>10,000+</b> happy appetites and counting</small>
+        </div>
+    </div>
+
+    <div class="hero-visual">
+        <img class="hero-img" src="https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=1100&q=70" alt="Fresh colorful dishes on a table" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=1100&q=70';">
+        <span class="float-chip chip-tl"><span class="dot-icon dot-green">&#10003;</span> Fresh, never ordinary.</span>
+        <span class="float-chip chip-br"><span class="dot-icon dot-orange">&#128666;</span><span>At your door in 25 min<small>Good food. No long waits.</small></span></span>
+    </div>
+</section>
+
+<!-- Feature strip -->
+<div class="feature-strip">
+    <div class="feature"><span class="f-icon">&#127976;</span><span><b>250+ local restaurants</b><small>Right in your area</small></span></div>
+    <div class="feature"><span class="f-icon">&#128666;</span><span><b>Fresh & fast delivery</b><small>Hot, every time</small></span></div>
+    <div class="feature"><span class="f-icon">&#10003;</span><span><b>Quality in every order</b><small>Checked & packed well</small></span></div>
+    <div class="feature"><span class="f-icon">&#10084;</span><span><b>Made for your cravings</b><small>Something for everyone</small></span></div>
+</div>
+
+<!-- Categories -->
+<section class="section" id="cravings">
+    <div class="section-head">
+        <div>
+            <h2>What are you craving?</h2>
+            <p class="sub">Six moods. One happy appetite.</p>
+        </div>
+        <a class="link-arrow" href="#favorites">Explore cuisines &#8594;</a>
+    </div>
+    <div class="cat-grid">
+        <a class="cat active" href="#favorites"><span class="c-icon">&#128293;</span><b>All cravings</b><small>250+ places</small></a>
+        <a class="cat" href="#favorites"><span class="c-icon">&#127828;</span><b>Burgers</b><small>42 places</small></a>
+        <a class="cat" href="#favorites"><span class="c-icon">&#127829;</span><b>Pizza</b><small>38 places</small></a>
+        <a class="cat" href="#favorites"><span class="c-icon">&#129367;</span><b>Healthy</b><small>28 places</small></a>
+        <a class="cat" href="#favorites"><span class="c-icon">&#127805;</span><b>Asian</b><small>54 places</small></a>
+        <a class="cat" href="#favorites"><span class="c-icon">&#127854;</span><b>Sweet treats</b><small>31 places</small></a>
+    </div>
+</section>
+
+<!-- Featured restaurants -->
+<section class="section" id="favorites">
+    <div class="section-head">
+        <div>
+            <h2>Neighborhood favorites</h2>
+            <p class="sub">Big flavors. Local legends. Your new go-to is right here.</p>
+        </div>
+        <a class="link-arrow" href="#cravings">See all restaurants &#8594;</a>
+    </div>
+    <div class="rest-grid">
+        <article class="rest-card">
+            <div class="rest-photo">
+                <span class="badge">LOCAL FAVORITE</span>
+                <button class="heart-btn" type="button" title="Save to favorites">&#9825;</button>
+                <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=60" alt="Bowl with fresh vegetables" onerror="this.style.display='none'">
+            </div>
+            <div class="rest-body">
+                <div class="rest-top">
+                    <h3>The Good Bowl</h3>
+                    <span class="rating"><span class="stars">&#9733;</span> 4.9 (200+)</span>
+                </div>
+                <p class="rest-tags">Healthy &middot; Bowls &middot; Feel-good food</p>
+                <div class="rest-meta"><span>&#128337; 20&ndash;30 min</span><span class="free">Free delivery</span></div>
+            </div>
+        </article>
+
+        <article class="rest-card">
+            <div class="rest-photo">
+                <span class="badge">20% OFF YOUR FIRST ORDER</span>
+                <button class="heart-btn" type="button" title="Save to favorites">&#9825;</button>
+                <img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=60" alt="Juicy burger with fries" onerror="this.style.display='none'">
+            </div>
+            <div class="rest-body">
+                <div class="rest-top">
+                    <h3>Bun & Beyond</h3>
+                    <span class="rating"><span class="stars">&#9733;</span> 4.8 (150+)</span>
+                </div>
+                <p class="rest-tags">American &middot; Burgers &middot; Comfort food</p>
+                <div class="rest-meta"><span>&#128337; 15&ndash;25 min</span><span>&#8369;49 delivery</span></div>
+            </div>
+        </article>
+
+        <article class="rest-card">
+            <div class="rest-photo">
+                <span class="badge">A NEIGHBORHOOD CLASSIC</span>
+                <button class="heart-btn" type="button" title="Save to favorites">&#9825;</button>
+                <img src="https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=800&q=60" alt="Wood fired pizza" onerror="this.style.display='none'">
+            </div>
+            <div class="rest-body">
+                <div class="rest-top">
+                    <h3>Plazza Kitchen</h3>
+                    <span class="rating"><span class="stars">&#9733;</span> 4.9 (300+)</span>
+                </div>
+                <p class="rest-tags">Italian &middot; Wood-fired Pizza &middot; Pasta</p>
+                <div class="rest-meta"><span>&#128337; 25&ndash;35 min</span><span>Free delivery</span></div>
+            </div>
+        </article>
+    </div>
+</section>
+
+<!-- How it works -->
+<section class="steps-band" id="steps">
+    <div class="section">
+        <p class="steps-eyebrow">LESS HASSLE. MORE HAPPY.</p>
+        <h2>Good food is just three steps away.</h2>
+        <div class="steps">
+            <div class="step">
+                <span class="step-icon"><span class="step-num">01</span>&#128205;</span>
+                <h3>Tell us where you are</h3>
+                <p>Home, office, or your favorite spot. We'll find the good food around you.</p>
+            </div>
+            <div class="step">
+                <span class="step-icon"><span class="step-num">02</span>&#127836;</span>
+                <h3>Find your happy plate</h3>
+                <p>Explore local menus and pick whatever your appetite has in mind.</p>
+            </div>
+            <div class="step">
+                <span class="step-icon"><span class="step-num">03</span>&#128666;</span>
+                <h3>We'll take it from here</h3>
+                <p>Follow your order in real time. Then sit back, dig in, and enjoy.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- CTA -->
+<section class="cta-section">
+    <div class="cta">
+        <div class="cta-copy">
+            <p class="cta-eyebrow">YOUR FIRST BITE IS ON US. WELL, ALMOST.</p>
+            <h2>New here? Let's make it delicious.</h2>
+            <p>Take &#8369;100 off your first order over &#8369;500. Just use <b>HELLOCABA</b>.</p>
+            <a class="btn btn-white" href="{{ url_for('register') }}">Find my next favorite &nbsp;&#8594;</a>
+        </div>
+        <img class="cta-img" src="https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=900&q=60" alt="Friends sharing food at a table" onerror="this.style.display='none'">
+    </div>
+</section>
+
+<!-- Footer -->
+<footer class="site-footer" id="footer">
+    <div class="inner">
+        <div class="footer-grid">
+            <div>
+                <a class="brand" href="{{ url_for('landing') }}"><span class="brand-badge">&#127968;</span><span>Caba<em>Go</em></span></a>
+                <p class="footer-blurb">Bringing Cabadbaran City's best flavors to your table. A little more local. A lot more delicious.</p>
+                <div class="socials">
+                    <a href="#" title="Instagram">&#128247;</a>
+                    <a href="#" title="Facebook">&#10877;</a>
+                    <a href="#" title="YouTube">&#9654;</a>
+                </div>
+            </div>
+            <div class="footer-col">
+                <h4>Discover</h4>
+                <a href="#cravings">Restaurants near you</a>
+                <a href="#cravings">Popular cuisines</a>
+                <a href="#favorites">Deals & offers</a>
+            </div>
+            <div class="footer-col">
+                <h4>The CabaGo family</h4>
+                <a href="#">About us</a>
+                <a href="#footer">Become a partner</a>
+                <a href="#">Deliver with CabaGo</a>
+            </div>
+            <div class="footer-col">
+                <h4>Here to help</h4>
+                <a href="#">Help center</a>
+                <a href="#">Contact us</a>
+                <a href="#">Order support</a>
+            </div>
+        </div>
+        <div class="footer-bottom">
+            <span>&copy; 2026 CabaGo. Good food, good company.</span>
+            <span><a href="#">Privacy policy</a><a href="#">Terms of service</a><a href="#">English (US)</a></span>
+        </div>
+    </div>
+</footer>
+{% endblock %}

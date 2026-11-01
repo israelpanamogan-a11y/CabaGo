@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Create Account &middot; CabaGo{% endblock %}
+{% set form = form or request.form %}
+
+{% block content %}
+<div class="auth-wrap">
+    <div class="auth-visual">
+        <img src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1100&q=60" alt="Friends sharing food around a table" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1100&q=60';">
+        <div class="veil"></div>
+        <span class="auth-eyebrow">&#10084; YOUR NEIGHBORHOOD, SERVED.</span>
+        <div class="auth-copy">
+            <h2>Good food tastes<br>better together.</h2>
+            <p>Join a community of food lovers. Discover local gems, save your favorites, and make every meal a good one.</p>
+            <div class="auth-rating">
+                <span class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</span>
+                <small>Loved by 10,000+ happy food lovers</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="auth-panel">
+        <div class="auth-topbar">
+            <a class="brand" href="{{ url_for('landing') }}"><span class="brand-badge">&#127968;</span><span>Caba<em>Go</em></span></a>
+            <span class="hint">Already part of the table? <a href="{{ url_for('login_page') }}"><b>Log in</b></a></span>
+        </div>
+
+        <div class="auth-center auth-card">
+            <a class="back-link" href="{{ url_for('landing') }}">&#8592; back to discovering</a>
+            <p class="auth-eyebrow-2">THERE'S A PLACE FOR YOU HERE</p>
+            <h1>Let's dig in.</h1>
+            <p class="auth-sub">Create an account. Find your next favorite.</p>
+
+            {% if error %}
+                <div class="error-inline">{{ error }}</div>
+            {% endif %}
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <div class="flash flash-{{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endwith %}
+
+            <form method="post" action="{{ url_for('register') }}" novalidate>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="welcome-note">
+                    <span class="w-icon">&#127874;</span>
+                    <span>A warm welcome: <b>&#8369;100 off</b> your first order. Use <b>HELLOCABA</b> on orders of &#8369;500+.</span>
+                </div>
+
+                <div class="name-row">
+                    <div class="field">
+                        <label for="full_name">First name</label>
+                        <input type="text" id="full_name" name="full_name"
+                               value="{{ form.get('full_name', '') }}"
+                               placeholder="Alex" required>
+                    </div>
+                    <div class="field">
+                        <label for="last_name">Last name</label>
+                        <input type="text" id="last_name" name="last_name" placeholder="Morgan">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" name="email"
+                           value="{{ form.get('email', '') }}"
+                           placeholder="you@example.com" required>
+                </div>
+
+                <div class="field">
+                    <label for="phone">Phone number</label>
+                    <input type="tel" id="phone" name="phone"
+                           value="{{ form.get('phone', '') }}"
+                           placeholder="+1 (555) 000-0000">
+                </div>
+
+                <div class="field">
+                    <label for="address">Delivery address <span class="optional">(optional)</span></label>
+                    <input type="text" id="address" name="address"
+                           value="{{ form.get('address', '') }}"
+                           placeholder="Purok 2, M.R. Palma St., Cabadbaran City">
+                </div>
+
+                <div class="field">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password"
+                           placeholder="Create a strong password" required>
+                </div>
+                <p class="pw-hint">At least 8 characters, including a number.</p>
+
+                <div class="field">
+                    <label for="confirm_password">Confirm password</label>
+                    <input type="password" id="confirm_password" name="confirm_password"
+                           placeholder="Repeat your password" required>
+                </div>
+
+                <div class="terms-row">
+                    <input type="checkbox" id="terms" name="terms" required>
+                    <label for="terms">I agree to CabaGo's <a href="#">Terms of service</a> and <a href="#">Privacy policy</a>.</label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block">Create my account</button>
+
+                <div class="auth-divider">or continue with</div>
+                <button type="button" class="btn-outline-full"><span class="g">G</span> Sign up with Google</button>
+            </form>
+
+            <p class="auth-footnote">Already have an account? <a href="{{ url_for('login_page') }}">Log in</a></p>
+        </div>
+
+        <div class="legal-foot">
+            <span>&copy; 2026 CabaGo. Good food, good company.</span>
+            <span><a href="#">Privacy</a><a href="#">Terms</a><a href="#">Need a hand?</a></span>
+        </div>
+    </div>
+</div>
+{% endblock %}
