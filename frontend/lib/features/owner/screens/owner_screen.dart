@@ -15,10 +15,12 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart";
+import "../../../core/utils/image_upload.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../core/utils/validators.dart";
 import "../../../features/auth/auth_controller.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
@@ -147,6 +149,10 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                 const Spacer(),
                                 Row(
                                   children: [
+                                    // §6.2 bell — owner portal (wide sidebar)
+                                    const NotificationsBell(
+                                        accent: AppColors.accentRestaurant),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: ElevatedButton.icon(
                                         onPressed: () async {
@@ -213,6 +219,10 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                                       : AppColors.muted)),
                                         ),
                                       ),
+                                    const SizedBox(width: 4),
+                                    // §6.2 bell — owner portal (mobile row)
+                                    const NotificationsBell(
+                                        accent: AppColors.accentRestaurant),
                                   ],
                                 ),
                               ),
@@ -1023,6 +1033,11 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
   late final TextEditingController _price;
   late final TextEditingController _tag;
 
+  // P5: uploaded dish photo — kept separate from the text fields so an
+  // unchanged image never re-sends image_url on edit.
+  String? _imageUrl;
+  bool _uploadingImg = false;
+
   @override
   void initState() {
     super.initState();
@@ -1034,6 +1049,7 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
             ? ""
             : (widget.existing!.price.toString()));
     _tag = TextEditingController(text: widget.existing?.tag ?? "");
+    _imageUrl = widget.existing?.imageUrl;
   }
 
   @override
@@ -1057,6 +1073,9 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
               _price.text.trim().replaceFirst("₱", "")) ??
           0,
       if (_tag.text.trim().isNotEmpty) "tag": _tag.text.trim(),
+      // P5: only send when a fresh upload replaced the old image.
+      if (_imageUrl != null && _imageUrl != widget.existing?.imageUrl)
+        "image_url": _imageUrl,
     };
     try {
       if (widget.existing == null) {
@@ -1077,6 +1096,25 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
         ));
       }
     }
+  }
+
+  /// P5: pick → POST /uploads (menu_items) → hold the URL for _save().
+  Future<void> _uploadImg() async {
+    setState(() => _uploadingImg = true);
+    try {
+      final url = await pickAndUploadImage(folder: "menu_items");
+      if (url != null) setState(() => _imageUrl = url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e is ApiException ? e.message : "$e",
+              style: const TextStyle(fontSize: 13)),
+          backgroundColor: AppColors.errorInk,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
+    if (mounted) setState(() => _uploadingImg = false);
   }
 
   @override
@@ -1102,6 +1140,36 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
               _Field(controller: _price, label: "Price (₱, optional)", hint: "245", isNumber: true),
               const SizedBox(height: 10),
               _Field(controller: _tag, label: "Tag pill (optional)", hint: "BESTSELLER"),
+              const SizedBox(height: 14),
+              // P5: dish photo — preview + picker.
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: FoodImage(url: _imageUrl, width: 44, height: 44),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _uploadingImg ? null : _uploadImg,
+                      icon: _uploadingImg
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: AppColors.brand))
+                          : const Icon(Icons.photo_camera_rounded, size: 15),
+                      label: Text(
+                          _uploadingImg
+                              ? "Uploading…"
+                              : (_imageUrl == null
+                                  ? "Add photo"
+                                  : "Change photo"),
+                          style: const TextStyle(fontSize: 12.5)),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -1175,10 +1243,26 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
   late final TextEditingController _deliveryFee;
   late final TextEditingController _timeMin;
   late final TextEditingController _timeMax;
+  late final TextEditingController _hours;
   bool _saving = false;
   String? _msg;
   bool _isErr = false;
   bool get _isOpen => (widget.restaurant["is_open"] ?? true) == true;
+
+  // P5: busy-mode buffer (0–180 min, backend validates the range).
+  int _busy = 0;
+
+  // P5: photo upload feedback (its own card, so its own message row).
+  bool _uploadingPhoto = false;
+  String? _photoMsg;
+  bool _photoErr = false;
+
+  // P5: per-card messages for the hours and busy-mode saves (each card
+  // shows its own feedback so "Saved." never lands in the wrong place).
+  String? _hoursMsg;
+  bool _hoursErr = false;
+  String? _busyMsg;
+  bool _busyErr = false;
 
   @override
   void initState() {
@@ -1192,6 +1276,9 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
         text: "${widget.restaurant["delivery_time_min"] ?? 20}");
     _timeMax = TextEditingController(
         text: "${widget.restaurant["delivery_time_max"] ?? 40}");
+    _hours = TextEditingController(
+        text: widget.restaurant["opening_hours"] as String? ?? "");
+    _busy = ((widget.restaurant["busy_extra_minutes"] ?? 0) as num).toInt();
   }
 
   @override
@@ -1201,10 +1288,12 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
     _deliveryFee.dispose();
     _timeMin.dispose();
     _timeMax.dispose();
+    _hours.dispose();
     super.dispose();
   }
 
-  Future<void> _patch(Map<String, dynamic> body) async {
+  Future<void> _patch(Map<String, dynamic> body,
+      {void Function(String msg, bool isErr)? onDone}) async {
     final id = (widget.restaurant["id"] as num).toInt();
     setState(() {
       _saving = true;
@@ -1217,13 +1306,44 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
         _isErr = false;
         _msg = "Saved.";
       });
+      onDone?.call("Saved.", false);
     } catch (e) {
+      final m = e is ApiException ? e.message : "$e";
       setState(() {
         _isErr = true;
-        _msg = e is ApiException ? e.message : "$e";
+        _msg = m;
       });
+      onDone?.call(m, true);
     }
     if (mounted) setState(() => _saving = false);
+  }
+
+  /// P5 photo flow: pick → POST /uploads → PATCH image_url.
+  Future<void> _uploadPhoto() async {
+    setState(() {
+      _uploadingPhoto = true;
+      _photoMsg = null;
+    });
+    try {
+      final url = await pickAndUploadImage(folder: "restaurants");
+      if (url == null) {
+        // Picker cancelled — no message, no state change needed.
+        return;
+      }
+      await _patch({"image_url": url},
+          onDone: (m, e) => setState(() {
+                _photoMsg = m;
+                _photoErr = e;
+              }));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _photoMsg = e is ApiException ? e.message : "$e";
+          _photoErr = true;
+        });
+      }
+    }
+    if (mounted) setState(() => _uploadingPhoto = false);
   }
 
   @override
@@ -1331,6 +1451,192 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
                           int.tryParse(_timeMax.text.trim()) ?? 40,
                     }),
               ),
+            ],
+          ),
+        ),
+
+        // ---- P5: storefront photo (picker → POST /uploads → PATCH) ----
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text("Storefront photo",
+                  style:
+                      TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text(
+                  "The card photo in the discover grid — JPG, PNG or WEBP, up to 5 MB.",
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: FoodImage(
+                      url: widget.restaurant["image_url"] as String?,
+                      width: 64,
+                      height: 64,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: CabagoButton(
+                      label:
+                          _uploadingPhoto ? "Uploading…" : "Upload photo",
+                      icon: Icons.photo_camera_rounded,
+                      small: true,
+                      onPressed: _uploadingPhoto ? null : _uploadPhoto,
+                    ),
+                  ),
+                ],
+              ),
+              if (_photoMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(_photoMsg!,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _photoErr
+                            ? AppColors.errorInk
+                            : AppColors.successInk)),
+              ],
+            ],
+          ),
+        ),
+
+        // ---- P5: storefront hours (free-text schedule) ----
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text("Storefront hours",
+                  style:
+                      TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text(
+                  "Shown to customers before they order — one readable line, "
+                  "e.g. “Mon–Fri · 8:00 AM – 8:00 PM · Sat–Sun · 9:00 AM – 3:00 PM”.",
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _hours,
+                maxLines: 2,
+                minLines: 2,
+                style: const TextStyle(fontSize: 13.5),
+                decoration: const InputDecoration(
+                  labelText: "Hours",
+                  hintText: "Open every day · 9:00 AM – 9:00 PM",
+                  isDense: true,
+                  floatingLabelStyle: TextStyle(color: AppColors.brand),
+                  focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: AppColors.brand)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  CabagoButton(
+                    label: _saving ? "Saving…" : "Save hours",
+                    small: true,
+                    onPressed: _saving
+                        ? null
+                        : () => _patch({"opening_hours": _hours.text.trim()},
+                            onDone: (m, e) => setState(() {
+                                  _hoursMsg = m;
+                                  _hoursErr = e;
+                                })),
+                  ),
+                  if (_hoursMsg != null) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(_hoursMsg!,
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _hoursErr
+                                  ? AppColors.errorInk
+                                  : AppColors.successInk)),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // ---- P5: busy mode (ETA buffer) ----
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text("Busy mode",
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800)),
+                  ),
+                  Text(
+                      _busy == 0
+                          ? "Off"
+                          : "+$_busy min on top of the menu ETA",
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _busy == 0
+                              ? AppColors.muted
+                              : AppColors.brand)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                  "Adds a buffer to every delivery estimate while the kitchen "
+                  "is slammed — customers see the honest wait.",
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              Slider(
+                value: _busy.clamp(0, 180).toDouble(),
+                min: 0,
+                max: 180,
+                divisions: 12,
+                label: _busy == 0 ? "Off" : "+$_busy min",
+                activeColor: AppColors.brand,
+                inactiveColor: AppColors.creamDeep,
+                onChanged: (v) => setState(() => _busy = v.round()),
+                onChangeEnd: (v) => _patch({"busy_extra_minutes": _busy},
+                    onDone: (m, e) => setState(() {
+                          _busyMsg = m;
+                          _busyErr = e;
+                        })),
+              ),
+              if (_busyMsg != null)
+                Text(_busyMsg!,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _busyErr
+                            ? AppColors.errorInk
+                            : AppColors.successInk)),
             ],
           ),
         ),

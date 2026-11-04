@@ -17,6 +17,7 @@ import "../../../core/utils/formatters.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
@@ -216,6 +217,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   style: GoogleFonts.plusJakartaSans(
                       fontSize: 14, fontWeight: FontWeight.w800)),
               const Spacer(),
+              // §6.2 bell — admin console
+              const NotificationsBell(accent: AppColors.accentAdmin),
+              const SizedBox(width: 10),
               Text(user?.email ?? "",
                   style: const TextStyle(
                       fontSize: 12, color: AppColors.muted)),

@@ -288,6 +288,26 @@ def _seed_demo_order(db):
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="CabaGo demo seeder")
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="DROP every table first, then reseed (fresh demo state).",
+    )
+    args = parser.parse_args()
+
+    if args.reset:
+        from api.core.config import get_settings
+
+        if get_settings().is_production and os.getenv("ALLOW_PROD_RESET") != "yes":
+            print("[REFUSED] --reset with ENV=production would wipe live data.")
+            print("          Set ALLOW_PROD_RESET=yes only if you really mean it.")
+            raise SystemExit(1)
+        print("[RESET] Dropping all tables…")
+        Base.metadata.drop_all(bind=engine)
+
     with_demo = os.getenv("SEED_DEMO_ORDER", "").lower() in ("1", "true", "yes")
     seed_database(with_demo_orders=with_demo)
     print("[OK] Seeded: roles, categories, barangays, accounts, restaurants,"

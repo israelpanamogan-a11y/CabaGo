@@ -18,8 +18,8 @@ import "../../core/theme/app_colors.dart";
 import "../../core/theme/app_tokens.dart";
 import "../../core/utils/formatters.dart";
 import "../../core/utils/live_poller.dart";
-import "cabago_button.dart";
-import "state_views.dart";
+import "widgets/cabago_button.dart";
+import "widgets/state_views.dart";
 
 class NotificationsState {
   const NotificationsState({
@@ -135,28 +135,47 @@ final notificationsProvider =
 
 /// The bell icon-button (with unread badge) used by every topbar.
 class NotificationsBell extends ConsumerStatefulWidget {
-  const NotificationsBell({super.key, this.accent = AppColors.ink});
+  const NotificationsBell({
+    super.key,
+    this.accent = AppColors.ink,
+    this.poll = true,
+  });
 
   /// Icon color that matches the portal's topbar (role accent).
   final Color accent;
 
+  /// Whether THIS instance runs the 15 s unread poller. Keep exactly one
+  /// polling bell per shell; duplicates (e.g. the discover header bell
+  /// alongside the bottom-nav bell) pass false and just render state —
+  /// every instance still fetches unread once on mount.
+  final bool poll;
+
   @override
   ConsumerState<NotificationsBell> createState() => _NotificationsBellState();
-}class _NotificationsBellState extends ConsumerState<NotificationsBell> {
-  late final LivePoller _poller = LivePoller(
-    () => ref.read(notificationsProvider.notifier).refreshUnread(),
-    interval: const Duration(seconds: 15),
-  );
+}
+
+class _NotificationsBellState extends ConsumerState<NotificationsBell> {
+  LivePoller? _poller;
 
   @override
   void initState() {
     super.initState();
-    _poller.start();
+    if (widget.poll) {
+      _poller = LivePoller(
+        () => ref.read(notificationsProvider.notifier).refreshUnread(),
+        interval: const Duration(seconds: 15),
+      )..start();
+    }
+    // First badge read right after the first frame (never inside
+    // initState itself — Riverpod container work must be deferred).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(notificationsProvider.notifier).refreshUnread();
+    });
   }
 
   @override
   void dispose() {
-    _poller.stop();
+    _poller?.stop();
     super.dispose();
   }
 
@@ -289,15 +308,16 @@ Future<void> showNotificationsPanel(
                                       item: n,
                                       onOpen: () {
                                         Navigator.of(dialogContext).pop();
+                                        // Viewing = read, order-linked or
+                                        // not — otherwise the badge lingers.
+                                        ref
+                                            .read(notificationsProvider
+                                                .notifier)
+                                            .markRead(n.id);
                                         if (n.orderId != null &&
                                             n.orderId! > 0) {
                                           context.go(
                                               "/dashboard/orders/${n.orderId}");
-                                        } else {
-                                          ref
-                                              .read(notificationsProvider
-                                                  .notifier)
-                                              .markRead(n.id);
                                         }
                                       });
                                 },

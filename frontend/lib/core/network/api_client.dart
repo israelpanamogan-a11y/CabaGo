@@ -181,6 +181,23 @@ class ApiClient {
       throw _fromDio(e);
     }
   }
+
+  /// multipart upload from memory — the web-safe path (P5): file pickers
+  /// hand back bytes, and `MultipartFile.fromFile` needs `dart:io`.
+  Future<dynamic> uploadBytes(String path,
+      {required List<int> bytes,
+      required String fileName,
+      required String folder}) async {
+    try {
+      final form = FormData.fromMap({
+        "folder": folder,
+        "file": MultipartFile.fromBytes(bytes, filename: fileName),
+      });
+      return _unwrap(await dio.post(path, data: form));
+    } on DioException catch (e) {
+      throw _fromDio(e);
+    }
+  }
 }
 
 class _AuthInterceptor extends Interceptor {

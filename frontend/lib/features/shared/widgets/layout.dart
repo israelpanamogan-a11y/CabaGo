@@ -10,6 +10,7 @@ import "package:google_fonts/google_fonts.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/formatters.dart" show AppText;
+import "../notifications.dart";
 import "cabago_button.dart";
 
 // ---------------------------------------------------------------------
@@ -1042,6 +1043,9 @@ class DashShell extends StatelessWidget {
                 if (userName != null)
                   UserChip(name: userName!, role: userRole ?? "customer"),
                 const SizedBox(height: 10),
+                // §6.2 bell — customer sidebar (desktop shell)
+                const NotificationsBell(),
+                const SizedBox(height: 6),
                 SideNavTile(
                   icon: Icons.logout_rounded,
                   label: "Log out",
@@ -1091,6 +1095,11 @@ class DashShell extends StatelessWidget {
                   ),
                 ),
               ),
+            // §6.2 bell — mobile/tablet customer shell (bottom nav)
+            const Padding(
+              padding: EdgeInsets.only(right: 8, left: 4),
+              child: NotificationsBell(),
+            ),
           ],
         ),
       ),

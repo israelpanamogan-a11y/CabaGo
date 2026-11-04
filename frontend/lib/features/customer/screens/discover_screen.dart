@@ -19,7 +19,7 @@ import "../../../features/cart/widgets/basket_panel.dart";
 import "../../../features/discover/catalog_providers.dart";
 import "../../../features/orders/orders_providers.dart";
 import "../../../features/profile/address_providers.dart";
-import "../../shared/widgets/cabago_button.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/pills.dart";
@@ -138,8 +138,9 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
               ),
             ),
             const SizedBox(width: 10),
-            const RoundIconButton(
-                icon: Icons.notifications_none_rounded),
+            // §6.2 bell — real now (the old stub had no action/badge);
+            // poll:false because the bottom-nav bell already polls.
+            const NotificationsBell(poll: false),
             const SizedBox(width: 10),
             Container(
               width: 34,

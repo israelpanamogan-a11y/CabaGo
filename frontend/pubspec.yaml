@@ -35,6 +35,11 @@ dependencies:
   # Persist small UI prefs (reduced-motion switch) — P4
   shared_preferences: ^2.3.4
 
+  # Image picker for the owner photo/dish uploads (P5) — bytes API
+  # works on web and mobile alike. v13 because flutter_secure_storage
+  # 11.x pins win32 ^6 (older file_picker majors need win32 ^5).
+  file_picker: ^13.3.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

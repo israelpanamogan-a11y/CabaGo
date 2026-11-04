@@ -245,10 +245,10 @@ Already present and unused/under-used: `riders.is_available`, `delivery_modes`, 
 - **Acceptance:** Lighthouse/Flutter accessibility check shows no contrast failures; no jank (60 fps) on the discover → restaurant transition. *(Analyzer clean; live Lighthouse/visual A-B sweep still open — browser screenshot blocked while the desktop window isn't shown. Fearless-followup item.)*
 
 ### P5 — Marketplace extras (pick 2-3)
-- [ ] Image upload UI for dishes/restaurants (picker → `POST /uploads` → URL).
-- [ ] Notifications bell + table (§6.2). *(Backend done: table + endpoints + hooks; Flutter bell pending.)*
-- [ ] Opening hours + busy mode. *(Backend fields + owner-editable endpoint done; UI + hours parser pending.)*
-- [ ] Rider zones (assign riders to barangay groups; show nearest first).
+- [x] Image upload UI for dishes/restaurants (picker → `POST /uploads` → URL). *(Nov 3, 2026: `file_picker` 13.x (static API, async `readAsBytes`), `ApiClient.uploadBytes` (web-safe multipart), `core/utils/image_upload.dart` helper; owner settings "Storefront photo" card + dish-dialog photo row (sends `image_url` only when changed); 5 MB + ext validation mirrors backend. 10 new pytest cases cover uploads validation/storage.)*
+- [x] Notifications bell + table (§6.2). *(Nov 3, 2026: `NotificationsBell` in all four shells (customer sidebar + bottom nav + discover header, owner sidebar + mobile row, rider AppBar, admin topBar) — one polling instance per shell (`poll:false` elsewhere), 15 s unread poll + post-frame first fetch; panel dialog with mark-all/row-open, row always `markRead` before navigating to the order. Live-verified: badge 1 → tap row → `POST /notifications/2/read` → `#/dashboard/orders/12` → unread 0.)*
+- [x] Opening hours + busy mode. *(Nov 3, 2026: owner settings gained Storefront hours (free-text schedule) + Busy mode (0–180 min slider, server-validated `ge=0 le=180`) cards with per-card save feedback; PATCH whitelist test added. "hours parser" deferred — field ships as readable text by design.)*
+- [ ] Rider zones (assign riders to barangay groups; show nearest first). *(P5 optional pick — deferred; P6 next.)*
 - [x] Promo `times_used`/expiry. *(Oct 29, 2026: enforced at checkout + admin create accepts `max_uses`/`expires_at`.)*
 
 ### P6 — Hardening & ship (2 days)

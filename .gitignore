@@ -1,25 +1,20 @@
-# --- Python / backend ------------------------------------------
+# Python
 __pycache__/
-*.pyc
-.pytest_cache/
-backend/.venv/
-backend/.env
+*.py[cod]
+*.pyo
+.env
+.venv/
 
-# --- Flutter / frontend -----------------------------------------
-frontend/.dart_tool/
-frontend/.flutter-plugins-dependencies
+# Backend artifacts (images + backups are not source)
+backend/uploads/
+backend/backups/
+*.dump
+
+# Flutter build output
 frontend/build/
-frontend/android/.gradle/
-frontend/.pub-cache/
-frontend/.pub/
-frontend/android/app/debug
-frontend/android/app/profile
-frontend/android/app/release
+frontend/.android/
+frontend/lib/generated_plugin_registrant.dart
 
-# --- editors / OS ------------------------------------------------
-.idea/
-.vscode/*.local
+# OS
 .DS_Store
-
-# --- misc ---------------------------------------------------------
-*.log
+Thumbs.db

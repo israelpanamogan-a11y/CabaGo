@@ -8,6 +8,7 @@ names with safe development defaults.
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -87,6 +88,35 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.env.lower() in ("production", "prod")
+
+    @model_validator(mode="after")
+    def production_sanity(self) -> "Settings":
+        """Fail fast when ENV=production is misconfigured (P6).
+
+        A production boot with the dev secret, a CORS wildcard, or a
+        non-HTTPS public URL would ship a broken/insecure deployment —
+        better to crash at startup with a message that says exactly why.
+        """
+        if not self.is_production:
+            return self
+        if self.jwt_secret_key in ("", "dev-jwt-secret-change-me") or len(
+            self.jwt_secret_key
+        ) < 32:
+            raise ValueError(
+                "ENV=production requires a strong JWT_SECRET_KEY "
+                "(32+ characters, not the dev default)."
+            )
+        if "*" in self.cors_origin_list:
+            raise ValueError(
+                "ENV=production requires an explicit CORS_ORIGINS list — "
+                "wildcards are not allowed."
+            )
+        if not self.public_base_url.startswith("https://"):
+            raise ValueError(
+                "ENV=production requires PUBLIC_BASE_URL to start with "
+                "https:// (terminate TLS at the reverse proxy)."
+            )
+        return self
 
     @property
     def docs_url(self) -> str | None:

@@ -17,6 +17,7 @@ import "../../../core/utils/formatters.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/pills.dart";
@@ -220,6 +221,9 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
         leadingWidth: 150,
         title: const SizedBox.shrink(),
         actions: [
+          // §6.2 bell — rider portal
+          const NotificationsBell(accent: AppColors.accentRider),
+          const SizedBox(width: 4),
           TextButton(
               onPressed: () async {
                 await ref.read(authControllerProvider.notifier).logout();
