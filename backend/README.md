@@ -200,10 +200,18 @@ backend/
 
 ## Deployment notes
 
-- Production server: `uvicorn api.main:create_app --factory --host 0.0.0.0
-  --port 8000 --workers 4` (or `python run_api.py --no-reload` behind a
-  process manager). Multiple workers require a shared rate-limiter store (the
-  current login limiter is per-process; swap in Redis before scaling out).
+- Production server: **one uvicorn worker** — `python run_api.py --no-reload`
+  (or `uvicorn api.main:create_app --factory --host 0.0.0.0 --port 8000
+  --workers 1`). The login rate limiter (`api/core/rate_limit.py`) is
+  **in-process and correct for exactly one worker**; that is the deployed
+  design for Cabadbaran scale. Do NOT run multiple workers without first
+  swapping `login_limiter` for a shared store — see below.
+- Multiple workers: swap `login_limiter` for a Redis-backed sliding window
+  (see `api/core/rate_limit.py`, `RedisSlidingWindowLimiter`, commented out
+  and ready to activate), install `redis` (`pip install redis`), set
+  `REDIS_URL` in `.env`, then run `uvicorn ... --workers N`. Running multiple
+  workers with the in-process limiter would let each worker count its own
+  hits and effectively multiply every client's allowance by N.
 - Set `ENV=production`, a strong `JWT_SECRET_KEY`, explicit `CORS_ORIGINS`,
   and `PUBLIC_BASE_URL=https://your-domain` before launch. Setting
   `ENV=production` also disables the dev-only CORS allowance for loopback

@@ -21,3 +21,9 @@ python-dotenv>=1.0.0
 # --- testing -------------------------------------------------
 pytest>=8.0
 httpx>=0.27
+
+# --- optional: Redis-backed rate limiter (multi-worker scale-out) ---
+# Only needed when running the API behind multiple uvicorn workers.
+# The default (single worker) uses the in-process SlidingWindowLimiter
+# in api/core/rate_limit.py and needs nothing extra.
+# redis>=5.0,<6.0
