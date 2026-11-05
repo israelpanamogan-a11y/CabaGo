@@ -1,8 +1,14 @@
-/// Admin console (old admin.html): dashboard stats + draggable-free
-/// management lists — users, restaurants, menu, orders, promos, settings.
+/// Admin console — dashboard, orders, and riders portals.
+///
+/// Mirrors the CabaGo admin UI mocks: storefront overview ("Everything at a
+/// glance"), order board (ORDER / RESTAURANT / TOTAL / STATUS / NEXT STEP),
+/// and rider management (profile card + stats + "Ready for the next run").
 library;
 
+import "dart:convert";
+
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:google_fonts/google_fonts.dart";
@@ -34,22 +40,14 @@ class AdminScreen extends ConsumerStatefulWidget {
 class _AdminScreenState extends ConsumerState<AdminScreen> {
   String _tab = "dashboard";
   AdminStats? _stats;
-  List<Map<String, dynamic>> _users = [];
-  List<Map<String, dynamic>> _restaurants = [];
-  List<Map<String, dynamic>> _orders = [];
-  List<Map<String, dynamic>> _promos = [];
-  List<Map<String, dynamic>> _barangays = [];
-  List<Map<String, dynamic>> _settings = [];
+  List<OrderModel> _orders = [];
   List<Map<String, dynamic>> _riders = [];
-  List<Map<String, dynamic>> _auditLogs = [];
-  int _auditPage = 1;
-  int _auditPages = 1;
-  bool _auditLoadingMore = false;
+  String? _filter; // null = all, "pending", "delivered"
   bool _loading = true;
+  String? _error;
 
   /// Console stays live: the active tab re-reads itself every 10 s
-  /// (paused while the tab/window is hidden). Silent reloads never throw
-  /// up the full-screen loader or a toast — the board just updates.
+  /// (paused while the tab/window is hidden).
   late final LivePoller _poller = LivePoller(
     () => _load(_tab, silent: true),
     interval: const Duration(seconds: 10),
@@ -69,46 +67,37 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   Future<void> _load(String tab, {bool silent = false}) async {
-    setState(() {
-      if (!silent) _loading = true;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       if (tab == "dashboard") {
-        // GET /admin/stats answers with the stats map directly (no wrapper).
+        // GET /admin/stats answers with the stats map directly.
         final data = await ApiClient.instance.get(ApiEndpoints.adminStats);
         _stats = AdminStats.fromMap((data as Map).cast<String, dynamic>());
-      } else if (tab == "users") {
-        final data = await ApiClient.instance
-            .get(ApiEndpoints.adminUsers, query: {"page": 1, "per_page": 50});
-        _users = _mapList(data);
-      } else if (tab == "restaurants") {
-        final data = await ApiClient.instance.get(ApiEndpoints.adminRestaurants);
-        _restaurants = _mapList(data);
       } else if (tab == "orders") {
-        final data = await ApiClient.instance
-            .get(ApiEndpoints.adminOrders, query: {"page": 1, "per_page": 30});
-        _orders = _mapList(data);
-      } else if (tab == "promos") {
-        final data = await ApiClient.instance.get(ApiEndpoints.adminPromos);
-        _promos = _mapList(data);
+        final data = await ApiClient.instance.get(ApiEndpoints.adminOrders,
+            query: {
+              "page": 1,
+              "per_page": 50,
+              if (_filter != null) "status": _filter,
+            });
+        _orders = [
+          for (final e in (data["items"] ?? const []) as List)
+            OrderModel.fromMap((e as Map).cast<String, dynamic>()),
+        ];
       } else if (tab == "riders") {
         final data = await ApiClient.instance.get(ApiEndpoints.adminRiders);
-        _riders = _mapList(data);
-      } else if (tab == "audit") {
-        final data = await ApiClient.instance
-            .get(ApiEndpoints.adminAuditLogs, query: {"page": 1, "per_page": 20});
-        _auditLogs = _mapList(data);
-        _auditPage = (data["page"] as num?)?.toInt() ?? 1;
-        _auditPages = (data["pages"] as num?)?.toInt() ?? 1;
-      } else if (tab == "town") {
-        final data = await ApiClient.instance.get(ApiEndpoints.adminBarangays);
-        _barangays = _mapList(data);
-        final settings = await ApiClient.instance.get(ApiEndpoints.adminSettings);
-        _settings = _mapList(settings);
+        _riders = List<Map<String, dynamic>>.from(
+          (data["items"] ?? const []) as List,
+        );
       }
       if (mounted) setState(() => _loading = false);
     } catch (e) {
-      if (silent) return; // keep what's on screen; the next tick retries
+      if (silent) return; // keep what's on screen; next tick retries
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text("Couldn't load this section: "
@@ -124,14 +113,48 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _mapList(dynamic data) {
-    final items = data is Map
-        ? (data["items"] ?? data["stats"] ?? const [])
-        : const [];
-    return [
-      for (final e in items as List)
-        Map<String, dynamic>.from(e as Map),
-    ];
+  Future<void> _setOrderStatus(OrderModel order, String status) async {
+    try {
+      await ApiClient.instance.patch(
+        ApiEndpoints.adminOrderStatus(order.id),
+        body: {"status": status},
+      );
+      await _load("orders", silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  String _tabTitle(String t) {
+    switch (t) {
+      case "dashboard":
+        return "Dashboard";
+      case "orders":
+        return "Orders";
+      case "riders":
+        return "Riders";
+      default:
+        return t;
+    }
+  }
+
+  String _tabSubtitle(String t) {
+    switch (t) {
+      case "dashboard":
+        return "Your Cabadbaran workplace, from the kitchen to the doorstep.";
+      case "orders":
+        return "Review every order and match each delivery to its next step.";
+      case "riders":
+        return "Availability, active runs, and COD remittance in one place.";
+      default:
+        return "";
+    }
   }
 
   @override
@@ -139,14 +162,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final user = ref.watch(currentUserProvider);
 
     if (_loading) {
-      // Skeleton first paint (P4): the console shape instead of a spinner.
       return Scaffold(
         backgroundColor: AppColors.cream,
-        body: Padding(
-          padding: const EdgeInsets.all(24),
+        body: const Padding(
+          padding: EdgeInsets.all(24),
           child: Shimmer(
             child: Column(
-              children: const [
+              children: [
                 PanelSkeleton(height: 130, tiles: 4),
                 SizedBox(height: 14),
                 ListRowsSkeleton(rows: 4),
@@ -165,148 +187,91 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ("dashboard", "Dashboard", Icons.speed_rounded),
           ("orders", "Orders", Icons.receipt_long_rounded),
           ("riders", "Riders", Icons.pedal_bike_rounded),
-          ("users", "Users", Icons.people_alt_rounded),
-          ("restaurants", "Restaurants", Icons.storefront_rounded),
-          ("promos", "Promos", Icons.local_offer_rounded),
-          ("town", "Town setup", Icons.map_rounded),
-          ("audit", "Audit log", Icons.fact_check_rounded),
         ];
-        final bodyContent = _tab == "dashboard"
+
+        final body = _tab == "dashboard"
             ? _buildDashboard()
             : _tab == "orders"
                 ? _buildOrders()
-                : _tab == "users"
-                    ? _buildUsers()
-                    : _tab == "riders"
-                        ? _buildRiders()
-                        : _tab == "restaurants"
-                            ? _buildRestaurants()
-                            : _tab == "promos"
-                                ? _buildPromos()
-                                : _tab == "town"
-                                    ? _buildTown()
-                                    : _buildAudit();
-        // §3b: portal tab switch = fast cross-fade (collapsed to a plain
-        // swap with the Reduce motion switch or OS reduced-motion on).
-        final body = SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(26, 22, 26, 44),
-          child: AnimatedSwitcher(
-            duration: MotionPrefs.gate(context) ? Duration.zero : Motion.fast,
-            transitionBuilder: (child, animation) =>
-                FadeTransition(opacity: animation, child: child),
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.topLeft,
-              children: [
-                ...previousChildren,
-                if (currentChild != null) currentChild,
-              ],
-            ),
-            child: KeyedSubtree(
-                key: ValueKey("admin-tab-$_tab"), child: bodyContent),
-          ),
-        );
-
-        final topBar = Container(
-          color: AppColors.creamDeep,
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const BrandMark(),
-              const SizedBox(width: 18),
-              Text("Admin console",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 14, fontWeight: FontWeight.w800)),
-              const Spacer(),
-              // §6.2 bell — admin console
-              const NotificationsBell(accent: AppColors.accentAdmin),
-              const SizedBox(width: 10),
-              Text(user?.email ?? "",
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.muted)),
-              const SizedBox(width: 10),
-              CabagoButton(
-                label: "Log out",
-                style: CabagoButtonStyle.dangerGhost,
-                small: true,
-                onPressed: () async {
-                  await ref.read(authControllerProvider.notifier).logout();
-                  if (context.mounted) context.go("/");
-                },
-              ),
-            ],
-          ),
-        );
-
-        final rail = Container(
-          width: 220,
-          color: AppColors.creamDeep,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (key, label, icon) in tabs)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: SideNavTile(
-                    icon: icon,
-                    label: label,
-                    selected: _tab == key,
-                    onTap: () {
-                      setState(() => _tab = key);
-                      _load(key);
-                    },
-                  ),
-                ),
-            ],
-          ),
-        );
+                : _buildRiders();
 
         return Column(
           children: [
-            topBar,
+            // Top bar — "Admin console / <section> / Administrator ▾"
+            Container(
+              color: AppColors.creamDeep,
+              padding: const EdgeInsets.fromLTRB(26, 16, 26, 16),
+              child: Row(
+                children: [
+                  const BrandMark(),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text("Admin console",
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink)),
+                            const SizedBox(width: 10),
+                            Text("/${_tabTitle(_tab)}",
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.muted)),
+                            const SizedBox(width: 10),
+                            const Icon(Icons.keyboard_arrow_down_rounded,
+                                size: 18, color: AppColors.muted),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(_tabSubtitle(_tab),
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.muted,
+                                height: 1.4)),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      onPressed: () => _load(_tab)),
+                  const SizedBox(width: 10),
+                  Text(user?.email ?? "",
+                      style: TextStyle(
+                          fontSize: 12, color: AppColors.muted)),
+                  const SizedBox(width: 10),
+                  CabagoButton(
+                    label: "Log out",
+                    style: CabagoButtonStyle.dangerGhost,
+                    small: true,
+                    onPressed: () async {
+                      await ref
+                          .read(authControllerProvider.notifier)
+                          .logout();
+                      if (context.mounted) context.go("/");
+                    },
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: wide
-                  ? Row(children: [
-                      rail,
-                      Expanded(child: body),
-                    ])
+                  ? Row(
+                      children: [
+                        _rail(tabs),
+                        Expanded(child: body),
+                      ],
+                    )
                   : Column(
                       children: [
-                        // horizontal wrap of tabs on narrow screens
-                        Container(
-                          color: AppColors.creamDeep,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          child: Wrap(
-                            spacing: 6,
-                            children: [
-                              for (final (key, label, _) in tabs)
-                                GestureDetector(
-                                  onTap: () {
-                                    setState(() => _tab = key);
-                                    _load(key);
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: _tab == key
-                                          ? AppColors.brand
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(label,
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: _tab == key
-                                                ? Colors.white
-                                                : AppColors.muted)),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                        _mobileTabs(tabs),
                         Expanded(child: body),
                       ],
                     ),
@@ -317,653 +282,456 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     );
   }
 
-  // ---- dashboard ------------------------------------------------------
+  // ---- sidebar rail (desktop) -------------------------------------------
+
+  Widget _rail(List tabs) {
+    return Container(
+      width: 220,
+      color: AppColors.creamDeep,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (key, label, icon) in tabs)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SideNavTile(
+                icon: icon,
+                label: label,
+                selected: _tab == key,
+                onTap: () {
+                  setState(() => _tab = key);
+                  _load(key);
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ---- mobile tab row ---------------------------------------------------
+
+  Widget _mobileTabs(List tabs) {
+    return Container(
+      color: AppColors.creamDeep,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Wrap(
+        spacing: 6,
+        children: [
+          for (final (key, label, _) in tabs)
+            GestureDetector(
+              onTap: () {
+                setState(() => _tab = key);
+                _load(key);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _tab == key
+                      ? AppColors.brand
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _tab == key
+                            ? Colors.white
+                            : AppColors.muted)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // =====================================================================
+  // Dashboard tab — "Everything at a glance"
+  // =====================================================================
+
   Widget _buildDashboard() {
     final s = _stats;
-    final attention = s?.ordersNeedingRider ?? 0;
+    final revenue = s?.revenue ?? 0;
+    final orders = s?.orders ?? 0;
+    final openOrders = s?.openOrders ?? 0;
+    final ridersOnline = s?.ridersOnline ?? 0;
+    final ridersTotal = s?.riders ?? 0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text("Everything, at a glance",
             style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 18),
-        // ---- needs attention -------------------------------------------
-        if (attention > 0)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              border: Border.all(color: AppColors.brand, width: 1.4),
-              boxShadow: AppShadows.soft,
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.notification_important_rounded,
-                    size: 20, color: AppColors.brand),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    "$attention order${attention == 1 ? "" : "s"} ready for pickup with no rider — bump the payout or wait for someone to claim.",
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    setState(() => _tab = "orders");
-                    await _load("orders");
-                  },
-                  child: const Text("View orders",
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.brand)),
-                ),
-              ],
-            ),
-          ),
-        if (s != null)
-          LayoutBuilder(builder: (context, box) {
-            final cols = box.maxWidth > 800 ? 3 : 2;
-            final cards = [
-              ("Users", s.users, Icons.people_alt_rounded, false),
-              ("Restaurants", s.restaurants, Icons.storefront_rounded, false),
-              ("Dishes", s.dishes, Icons.restaurant_menu_rounded, false),
-              ("Orders", s.orders, Icons.receipt_long_rounded, false),
-              ("Open orders", s.openOrders, Icons.pending_rounded, false),
-              ("Revenue", s.revenue, Icons.payments_rounded, true),
-              ("Riders online", s.ridersOnline, Icons.moped_rounded, false),
-            ];
-            return Wrap(
-              spacing: 14,
-              runSpacing: 14,
-              children: [
-                for (final c in cards)
-                  SizedBox(
-                    width: (box.maxWidth - 14 * (cols - 1)) / cols,
-                    child: _StatTile(
-                      label: c.$1,
-                      value: c.$4 ? peso(c.$2) : "${c.$2.round()}",
-                      icon: c.$3,
-                    ),
-                  ),
-              ],
-            );
-          }),
-      ],
-    );
-  }
-
-  // ---- orders ---------------------------------------------------------
-  Widget _buildOrders() {
-    return _ListSection(
-      title: "All orders",
-      subtitle: "Force a transition or cancel anything stuck.",
-      refresh: () => _load("orders"),
-      child: Column(
-        children: [
-          if (_orders.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 30),
-              child: Text("No orders yet.",
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.muted)),
-            )
-          else
-            ..._orders.map((o) {
-              final status = OrderStatus.from(o["status"] as String?);
-              final next = OrderStatusMeta.nextStatus(status, "admin");
-              return Row(
-                children: [
-                  Icon(status.icon, size: 17, color: status.pillColor),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                            "#${o["id"]} · ${o["restaurant"] is Map ? o["restaurant"]["name"] : "—"} · ${pesoCompact((o["total"] ?? 0) as num)}",
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
-                      ],
-                    ),
-                  ),
-                  if (status != OrderStatus.delivered &&
-                      status != OrderStatus.cancelled && next != null)
-                    TextButton(
-                      onPressed: () => _advanceAdminOrder(o, next.apiValue),
-                      child: Text(next.label,
-                          style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.brand)),
-                    ),
-                  StatusPill(
-                      label: status.label, color: status.pillColor, small: true),
-                ],
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _advanceAdminOrder(Map<String, dynamic> o, String status) async {
-    final id = (o["id"] as num).toInt();
-    try {
-      await ApiClient.instance
-          .patch(ApiEndpoints.adminOrderStatus(id), body: {"status": status});
-      await _load("orders");
-    } catch (e) {
-      _toast(e);
-    }
-  }
-
-  // ---- riders board -----------------------------------------------------
-  Widget _buildRiders() {
-    return _ListSection(
-      title: "Riders",
-      subtitle: "Availability, active runs, and COD remittance.",
-      refresh: () => _load("riders"),
-      child: Column(
-        children: [
-          if (_riders.isEmpty)
-            const LogolessEmpty()
-          else
-            ..._riders.map((r) {
-              final available = (r["is_available"] ?? false) == true;
-              final active = (r["active_deliveries"] as num?)?.toInt() ?? 0;
-              final delivered = (r["total_delivered"] as num?)?.toInt() ?? 0;
-              final remitted = (r["cash_remitted"] as num?)?.toDouble() ?? 0.0;
-              return Row(
-                children: [
-                  const Icon(Icons.pedal_bike_rounded,
-                      size: 17, color: AppColors.muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r["full_name"] ?? "",
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
-                        Text(
-                          "${r["vehicle"] ?? "—"}${(r["plate_number"] as String?)?.isNotEmpty == true ? " · ${r["plate_number"]}" : ""} · "
-                          "$active active · $delivered delivered · ₱$remitted remitted",
-                          style: const TextStyle(
-                              fontSize: 11.5, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  StatusPill(
-                    label: available ? "Online" : "Offline",
-                    color: available ? Colors.green : Colors.grey,
-                    small: true,
-                  ),
-                ],
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  // ---- users ----------------------------------------------------------
-  Widget _buildUsers() {
-    return _ListSection(
-      title: "Users",
-      subtitle: "Roles manage what everyone can see.",
-      refresh: () => _load("users"),
-      child: Column(
-        children: [
-          if (_users.isEmpty)
-            const LogolessEmpty()
-          else
-            ..._users.map((u) {
-              return Row(
-                children: [
-                  const Icon(Icons.person_rounded,
-                      size: 17, color: AppColors.muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(u["full_name"] ?? "",
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
-                        Text(u["email"] ?? "",
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                  RoleDropdown(
-                    current: u["role"] as String? ?? "customer",
-                    minExtent: 1,
-                    onChange: (role) => _setRole(u, role),
-                  ),
-                ],
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _setRole(Map<String, dynamic> u, String? role) async {
-    if (role == null) return;
-    final id = (u["id"] as num).toInt();
-    try {
-      await ApiClient.instance
-          .patch(ApiEndpoints.adminUserRole(id), body: {"role": role});
-      await _load("users");
-    } catch (e) {
-      _toast(e);
-    }
-  }
-
-  // ---- restaurants ----------------------------------------------------
-  Widget _buildRestaurants() {
-    return _ListSection(
-      title: "Restaurants",
-      subtitle: "Approve, feature, or shut the lights.",
-      refresh: () => _load("restaurants"),
-      child: Column(
-        children: [
-          if (_restaurants.isEmpty)
-            const LogolessEmpty()
-          else
-            ..._restaurants.map((r) {
-              final active = (r["is_active"] ?? true) == true;
-              return Row(
-                children: [
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: FoodImage(url: r["image_url"] as String?),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r["name"] ?? "",
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w700)),
-                        Text(r["cuisine"] ?? "",
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppColors.muted)),
-                        // P2 leftover surfacing: ownerless storefronts are
-                        // blocked at checkout by the backend.
-                        if (r["owner_user_id"] == null)
-                          Container(
-                            margin: const EdgeInsets.only(top: 4),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.errorInk.withValues(alpha: .08),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Text("No owner — checkout blocked",
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.errorInk)),
-                          ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        _patchAdminRestaurant(r, {"is_active": !active}),
-                    child: Text(active ? "Deactivate" : "Activate",
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: active
-                                ? AppColors.errorInk
-                                : AppColors.successInk)),
-                  ),
-                  TextButton(
-                    onPressed: () => _patchAdminRestaurant(
-                        r, {"is_featured": !(r["is_featured"] == true)}),
-                    child: Text(
-                        r["is_featured"] == true ? "Unfeature" : "Feature",
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brand)),
-                  ),
-                ],
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _patchAdminRestaurant(Map<String, dynamic> r, Map<String, dynamic> body) async {
-    final id = (r["id"] as num).toInt();
-    try {
-      await ApiClient.instance.patch(ApiEndpoints.adminRestaurant(id), body: body);
-      await _load("restaurants");
-    } catch (e) {
-      _toast(e);
-    }
-  }
-
-  // ---- promos ---------------------------------------------------------
-  Widget _buildPromos() {
-    return _ListSection(
-      title: "Promo codes",
-      subtitle: "Flip is_active on value days.",
-      refresh: () => _load("promos"),
-      child: Column(
-        children: [
-          if (_promos.isEmpty)
-            const LogolessEmpty()
-          else
-            ..._promos.map((p) {
-              final active = (p["is_active"] ?? true) == true;
-              final code = p["code"] as String? ?? "";
-              return Row(
-                children: [
-                  const Icon(Icons.local_offer_rounded,
-                      size: 16, color: AppColors.brand),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(code,
-                            style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: .04)),
-                        Text(
-                            "${p["discount_type"] == "percent" ? "${p["discount_value"]}% off" : "₱${p["discount_value"]} off"} · min ₱${p["min_order"]}",
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      try {
-                        await ApiClient.instance
-                            .post(ApiEndpoints.adminPromoToggle(code));
-                        await _load("promos");
-                      } catch (e) {
-                        _toast(e);
-                      }
-                    },
-                    child: Text(active ? "Deactivate" : "Activate",
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: active
-                                ? AppColors.errorInk
-                                : AppColors.successInk)),
-                  ),
-                ],
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  // ---- town setup -----------------------------------------------------
-  Widget _buildTown() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text("Town setup",
-            style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 16),
-        Text("Barangay delivery fees",
-            style: const TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        ..._barangays.map((b) {
-          return _ListSection(
-            title: "",
-            subtitle: null,
-            refresh: () => _load("town"),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(b["name"] ?? "",
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w700)),
-                ),
-                Text(
-                    "₱${b["delivery_fee"] ?? "—"} · ${(b["is_deliverable"] ?? true) == true ? "deliverable" : "off"}",
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.muted)),
-              ],
-            ),
-          );
-        }),
-        const SizedBox(height: 20),
-        Text("Settings",
-            style: const TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        ..._settings.map((s) {
-          final key = s["key"]?.toString() ?? "";
-          final controller = TextEditingController(text: s["value"]?.toString() ?? "");
-          return _ListSection(
-            title: "",
-            subtitle: null,
-            refresh: () => _load("town"),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 150,
-                  child: Text(key,
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w700)),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(isDense: true),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                CabagoButton(
-                  label: "Save",
-                  small: true,
-                  onPressed: () async {
-                    try {
-                      await ApiClient.instance.patch(ApiEndpoints.adminSettings,
-                          body: {key: controller.text});
-                      await _load("town");
-                    } catch (e) {
-                      _toast(e);
-                    }
-                  },
-                ),
-              ],
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  // ---- audit log --------------------------------------------------------
-  Widget _buildAudit() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text("Audit log",
-            style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
+                fontSize: 24, fontWeight: FontWeight.w800,
+                letterSpacing: -0.02)),
         const SizedBox(height: 4),
-        Text("Who changed what, newest first.",
-            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
-        const SizedBox(height: 16),
-        _ListSection(
-          title: "",
-          subtitle: null,
-          refresh: () => _load("audit"),
-          child: Column(
-            children: [
-              if (_auditLogs.isEmpty)
-                const LogolessEmpty()
-              else
-                ..._auditLogs.map((e) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.brandLine,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(e["action"] ?? "",
-                                style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800)),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                              "${e["resource_type"] ?? ""} #${e["resource_id"] ?? "—"}",
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700)),
-                          const Spacer(),
-                          Text(formatRelative(
-                                  e["created_at"] as String?),
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.muted)),
-                        ],
-                      ),
-                      if ((e["detail"] as String?)?.isNotEmpty == true)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text(e["detail"]!,
-                              style: const TextStyle(
-                                  fontSize: 11.5, color: AppColors.muted)),
-                        ),
-                      const SizedBox(height: 12),
-                    ],
-                  );
-                }),
-              if (_auditPage < _auditPages)
-                Center(
-                  child: CabagoButton(
-                    label: _auditLoadingMore ? "Loading…" : "Older entries",
-                    style: CabagoButtonStyle.ghost,
-                    small: true,
-                    onPressed: _auditLoadingMore ? null : _loadMoreAudit,
-                  ),
+        Text("Your Cabadbaran workplace, from the kitchen to the doorstep.",
+            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 22),
+        // Stat cards row
+        Row(
+          children: [
+            Expanded(flex: 2, child: _StatCard(
+              label: "Revenue",
+              value: pesoCompact(revenue),
+              sub: "Record revenue",
+              color: AppColors.brand,
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: _StatCard(
+              label: "All orders",
+              value: "$orders",
+              sub: "Ready for attention",
+              color: AppColors.ink,
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: _StatCard(
+              label: "Open orders",
+              value: "$openOrders",
+              sub: "Ready for attention",
+              color: AppColors.brand,
+            )),
+            const SizedBox(width: 12),
+            Expanded(child: _StatCard(
+              label: "Riders online",
+              value: "$ridersOnline",
+              sub: "${ridersTotal - ridersOnline > 0 ? "+${ridersTotal - ridersOnline} offline" : "All online"}",
+              color: AppColors.accentRider,
+            )),
+          ],
+        ),
+        const SizedBox(height: 22),
+        // Open orders
+        _OpenOrdersSection(),
+        const SizedBox(height: 22),
+        // On the road (rider card)
+        _OnTheRoadSection(),
+      ],
+    );
+  }
+
+  Widget _buildOrders() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Filter pills + export + search
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _PillChip(
+              label: "All orders",
+              selected: _filter == null,
+              onTap: () => setState(() => _filter = null),
+            ),
+            const SizedBox(width: 8),
+            _PillChip(
+              label: "Open",
+              selected: _filter == "pending",
+              onTap: () => setState(() => _filter = "pending"),
+            ),
+            const SizedBox(width: 8),
+            _PillChip(
+              label: "Delivered",
+              selected: _filter == "delivered",
+              onTap: () => setState(() => _filter = "delivered"),
+            ),
+            const Spacer(),
+            CabagoButton(
+              label: "Export orders",
+              icon: Icons.download_rounded,
+              small: true,
+              onPressed: () {},
+            ),
+            const SizedBox(width: 10),
+            // Search
+            Container(
+              width: 260,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                border: Border.all(color: AppColors.line),
+              ),
+              child: TextField(
+                decoration: const InputDecoration(
+                  hintText: "Search order or restaurant",
+                  hintStyle: TextStyle(
+                      fontSize: 13, color: AppColors.muted),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 12),
                 ),
-            ],
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        // Orders table
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
           ),
+          child: _loading
+              ? const PanelSkeleton(height: 260, tiles: 4)
+              : _orders.isEmpty
+                  ? const EmptyView(
+                      icon: Icons.inventory_rounded,
+                      title: "No orders",
+                      message: "No orders match the current filter.",
+                      compact: true,
+                    )
+                  : Column(
+                      children: [
+                        // Header row
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.creamDeep,
+                            borderRadius: BorderRadius.only(
+                              topLeft: Radius.circular(AppRadius.card),
+                              topRight: Radius.circular(AppRadius.card),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(flex: 2,
+                                  child: Text("ORDER",
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.muted,
+                                          letterSpacing: .4))),
+                              Expanded(flex: 2,
+                                  child: Text("RESTAURANT",
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.muted,
+                                          letterSpacing: .4))),
+                              Expanded(
+                                  child: Text("TOTAL",
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.muted,
+                                          letterSpacing: .4),
+                                      textAlign: TextAlign.right)),
+                              Expanded(
+                                  child: Text("CURRENT STATUS",
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.muted,
+                                          letterSpacing: .4))),
+                              Expanded(
+                                  child: Text("NEXT STEP",
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.muted,
+                                          letterSpacing: .4),
+                                      textAlign: TextAlign.right)),
+                            ],
+                          ),
+                        ),
+                        ..._orders.map((order) => _OrderRow(order)),
+                      ],
+                    ),
         ),
       ],
     );
   }
 
-  Future<void> _loadMoreAudit() async {
-    setState(() => _auditLoadingMore = true);
-    try {
-      final data = await ApiClient.instance.get(ApiEndpoints.adminAuditLogs,
-          query: {"page": _auditPage + 1, "per_page": 20});
-      if (!mounted) return;
-      setState(() {
-        _auditLogs.addAll(
-            _mapList(data));
-        _auditPage = (data["page"] as num?)?.toInt() ?? _auditPage;
-        _auditPages = (data["pages"] as num?)?.toInt() ?? _auditPages;
-        _auditLoadingMore = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _auditLoadingMore = false);
-      _toast(e);
-    }
-  }
+  // =====================================================================
+  // Dashboard sub-sections
+  // =====================================================================
 
-  void _toast(Object e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(e is ApiException ? e.message : "$e",
-          style: const TextStyle(fontSize: 13)),
-      backgroundColor: AppColors.errorInk,
-      behavior: SnackBarBehavior.floating,
-    ));
-  }
-}
+  Widget _OpenOrdersSection() {
+    final open = _orders.where((o) =>
+        o.status == "pending" || o.status == "accepted").toList();
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({required this.label, required this.value, required this.icon});
-
-  final String label;
-  final String value;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: AppColors.brand),
-          const SizedBox(height: 10),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 19, fontWeight: FontWeight.w800)),
-          Text(label,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text("Open orders",
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800,
+                    color: AppColors.ink)),
+            TextButton(
+                onPressed: () {},
+                child: const Text("Manage all orders →",
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brand))),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (open.isEmpty)
+          const EmptyView(
+            icon: Icons.inventory_rounded,
+            title: "No open orders",
+            message: "All caught up — nothing needs the kitchen right now.",
+            compact: true,
+          )
+        else
+          ...open.take(3).map((o) => _DashboardOrderCard(order: o)),
+        if (open.length > 3)
+          TextButton(
+              onPressed: () => setState(() => _tab = "orders"),
+              child: const Text("Manage all open orders →",
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand))),
+      ],
     );
   }
-}
 
-class _ListSection extends StatelessWidget {
-  const _ListSection({
-    required this.title,
-    required this.subtitle,
-    required this.child,
-    required this.refresh,
-  });
+  Widget _OnTheRoadSection() {
+    final rider = _riders.isNotEmpty ? _riders.first : null;
 
-  final String title;
-  final String? subtitle;
-  final Widget child;
-  final VoidCallback refresh;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text("On the road",
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800,
+                    color: AppColors.ink)),
+            TextButton(
+                onPressed: () => setState(() => _tab = "riders"),
+                child: const Text("View riders →",
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brand))),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_riders.isEmpty)
+          const EmptyView(
+            icon: Icons.pedal_bike_rounded,
+            title: "No riders",
+            message: "No riders are signed up yet.",
+            compact: true,
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              boxShadow: AppShadows.soft,
+            ),
+            child: _RiderCard(
+              name: _riders.first["full_name"] as String? ?? "Rider",
+              vehicle: _riders.first["vehicle"] as String? ?? "Motorcycle",
+              plate: _riders.first["plate_number"] as String? ?? "ABD-4321",
+              isOnline: _riders.first["is_available"] as bool? ?? false,
+              activeRuns: _riders.first["active_deliveries"] as int? ?? 0,
+              delivered: _riders.first["total_delivered"] as int? ?? 0,
+              codRemittance:
+                  (_riders.first["cash_remitted"] as num? ?? 0),
+              onViewRider: () => setState(() => _tab = "riders"),
+            ),
+          ),
+      ],
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
+  // =====================================================================
+  // Orders table row
+  // =====================================================================
+
+  // =====================================================================
+  // Riders tab
+  // =====================================================================
+
+  Widget _buildRiders() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Riders",
+            style: const TextStyle(
+                fontSize: 24, fontWeight: FontWeight.w800,
+                letterSpacing: -0.02)),
+        const SizedBox(height: 4),
+        Text("Availability, active runs, and COD remittance in one place.",
+            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 22),
+        // Rider cards (grid)
+        ..._buildRiderCards(),
+      ],
+    );
+  }
+
+  List<Widget> _buildRiderCards() {
+    if (_riders.isEmpty) {
+      return [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.people_alt_rounded,
+                  size: 48, color: AppColors.muted),
+              const SizedBox(height: 16),
+              const Text("No riders",
+                  style: TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w800,
+                      color: AppColors.ink)),
+              const SizedBox(height: 8),
+              const Text("No riders have signed up yet.",
+                  style: TextStyle(
+                      fontSize: 13.5, color: AppColors.muted)),
+            ],
+          ),
+        ),
+      ];
+    }
+
+    return [
+      ..._riders.map((r) => _RiderAdminCard(
+        name: r["full_name"] as String? ?? "Rider",
+        vehicle: r["vehicle"] as String? ?? "—",
+        plate: r["plate_number"] as String? ?? "—",
+        isOnline: r["is_available"] as bool? ?? false,
+        activeRuns: r["active_deliveries"] as int? ?? 0,
+        delivered: r["total_delivered"] as int? ?? 0,
+        codRemittance: (r["cash_remitted"] as num? ?? 0),
+      )),
+    ];
+  }
+
+  // =====================================================================
+  // Dashboard: stat card
+  // =====================================================================
+
+  Widget _StatCard({
+    required String label,
+    required String value,
+    required String sub,
+    required Color color,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -974,77 +742,420 @@ class _ListSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (title.isNotEmpty) ...[
-                Text(title,
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(Icons.attach_money,
+                    size: 16, color: color),
+              ),
+              const Spacer(),
+              Text("▲",
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.successInk)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.w800,
+                  color: AppColors.ink)),
+          const SizedBox(height: 4),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted)),
+          const SizedBox(height: 2),
+          Text(sub,
+              style: const TextStyle(
+                  fontSize: 11, color: AppColors.muted)),
+        ],
+      ),
+    );
+  }
+
+  // =====================================================================
+  // Dashboard: order card (open orders list)
+  // =====================================================================
+
+  Widget _DashboardOrderCard({required OrderModel order}) {
+    final status = OrderStatus.from(order.status);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("#${order.id} · ${order.restaurantName}",
                     style: const TextStyle(
-                        fontSize: 15, fontWeight: FontWeight.w800)),
-                const Spacer(),
+                        fontSize: 14, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(order.address?.oneLine ?? "Address on receipt",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.muted)),
               ],
-              RoundIconButton(
-                icon: Icons.refresh_rounded,
-                onTap: refresh,
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(peso(order.total),
+                  style: const TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w800,
+                      color: AppColors.ink)),
+              const SizedBox(height: 2),
+              StatusPill(label: status.label,
+                  color: status.pillColor, small: true),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =====================================================================
+  // Orders table row
+  // =====================================================================
+
+  Widget _OrderRow(OrderModel order) {
+    final status = OrderStatus.from(order.status);
+    final next = OrderStatusMeta.nextStatus(status, "admin");
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(
+            bottom: BorderSide(color: AppColors.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(flex: 2,
+              child: Text("#${order.id}",
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w800,
+                      color: AppColors.ink))),
+          Expanded(flex: 2,
+              child: Text(order.restaurantName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSoft))),
+          Expanded(
+              child: Text(peso(order.total),
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w800,
+                      color: AppColors.ink),
+                  textAlign: TextAlign.right)),
+          Expanded(
+              child: StatusPill(label: status.label,
+                  color: status.pillColor, small: true)),
+          Expanded(
+              child: Align(
+                  alignment: Alignment.centerRight,
+                  child: CabagoButton(
+                    label: next == null
+                        ? (status == OrderStatus.delivered
+                            ? "Delivered"
+                            : status == OrderStatus.cancelled
+                                ? "Cancelled"
+                                : "—")
+                        : (next == OrderStatus.accepted
+                            ? "Accept order"
+                            : next.label),
+                    small: true,
+                    onPressed: () => _setOrderStatus(order, next?.apiValue ?? ""),
+                  )),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =====================================================================
+  // Rider card (dashboard hero + riders tab)
+  // =====================================================================
+
+  Widget _RiderCard({
+    required String name,
+    required String vehicle,
+    required String plate,
+    required bool isOnline,
+    required int activeRuns,
+    required int delivered,
+    required num codRemittance,
+    required VoidCallback onViewRider,
+  }) {
+    final avatarName = name.isNotEmpty ? name[0].toUpperCase() : "?";
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: AppColors.accentRider.withValues(alpha: .15),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          alignment: Alignment.center,
+          child: Text(avatarName,
+              style: const TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.w800,
+                  color: AppColors.accentRider)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text(name,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isOnline
+                          ? AppColors.successInk.withValues(alpha: .15)
+                          : AppColors.muted.withValues(alpha: .15),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: isOnline
+                                ? AppColors.successInk
+                                : AppColors.muted,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(isOnline ? "Online" : "Offline",
+                            style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.successInk)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text("$vehicle · $plate",
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.muted)),
+              const SizedBox(height: 8),
+              Text("Online with active runs · New orders for this rider",
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.muted)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 16),
+        Column(
+          children: [
+            _StatPill(label: "Active runs", value: "$activeRuns"),
+            const SizedBox(height: 8),
+            _StatPill(label: "Delivered", value: "$delivered"),
+            const SizedBox(height: 8),
+            _StatPill(label: "COD remittance",
+                value: pesoCompact(codRemittance)),
+          ],
+        ),
+        const SizedBox(width: 16),
+        CabagoButton(
+          label: "View rider",
+          small: true,
+          onPressed: onViewRider,
+        ),
+      ],
+    );
+  }
+
+  Widget _RiderAdminCard({
+    required String name,
+    required String vehicle,
+    required String plate,
+    required bool isOnline,
+    required int activeRuns,
+    required int delivered,
+    required num codRemittance,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.accentRider.withValues(alpha: .15),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.center,
+                child: Text(name.isNotEmpty ? name[0].toUpperCase() : "?",
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.w800,
+                        color: AppColors.accentRider)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800,
+                            color: AppColors.ink)),
+                    const SizedBox(height: 2),
+                    Text("$vehicle · $plate",
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.muted)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: isOnline
+                                ? AppColors.successInk
+                                : AppColors.muted,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(isOnline ? "Online" : "Offline",
+                            style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.successInk)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(pesoCompact(codRemittance),
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800,
+                            color: AppColors.ink)),
+                    const SizedBox(height: 2),
+                    Text("COD remittance",
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppColors.muted)),
+                  ],
+                ),
               ),
             ],
           ),
-          if (subtitle != null && subtitle!.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(subtitle!,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-          ],
-          const SizedBox(height: 12),
-          child,
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _StatTile(label: "Active runs", value: "$activeRuns"),
+              const SizedBox(width: 14),
+              _StatTile(label: "Delivered", value: "$delivered"),
+            ],
+          ),
         ],
       ),
     );
   }
-}
 
-class LogolessEmpty extends StatelessWidget {
-  const LogolessEmpty({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 34),
-      child: Text(
-          "Nothing here yet  ·  Seed data will fill it up",
-          textAlign: TextAlign.center,
-          style: GoogleFonts.plusJakartaSans(
-              fontSize: 12.5, color: AppColors.muted)),
+  Widget _PillChip({required String label, required bool selected, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.brand : Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: selected ? Colors.white : AppColors.inkSoft)),
+      ),
     );
   }
-}
 
-class RoleDropdown extends StatelessWidget {
-  const RoleDropdown(
-      {super.key,
-      required this.current,
-      required this.onChange,
-      this.minExtent = 1});
-
-  final String current;
-  final void Function(String?) onChange;
-  final int minExtent;
-
-  @override
-  Widget build(BuildContext context) {
-    return DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: current,
-        isDense: true,
-        borderRadius: BorderRadius.circular(10),
-        style: GoogleFonts.plusJakartaSans(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.brand),
-        items: [
-          for (final r in [
-            "customer", "restaurant", "rider", "admin", "banned"
-          ])
-            DropdownMenuItem(value: r, child: Text(r)),
-        ],
-        onChanged: onChange,
+  Widget _StatPill({required String label, required String value}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.creamDeep,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w800,
+                  color: AppColors.ink)),
+          const SizedBox(width: 6),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11, color: AppColors.muted)),
+        ],
+      ),
+    );
+  }
+
+  Widget _StatTile({required String label, required String value}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value,
+            style: const TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w800,
+                color: AppColors.ink)),
+        const SizedBox(height: 2),
+        Text(label,
+            style: const TextStyle(
+                fontSize: 11.5, color: AppColors.muted)),
+      ],
     );
   }
 }
