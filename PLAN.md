@@ -253,11 +253,11 @@ Already present and unused/under-used: `riders.is_available`, `delivery_modes`, 
 
 ### P6 — Hardening & ship (2 days)
 - [ ] Move the login rate-limiter to Redis **or** run a single worker (documented).
-- [ ] Production env: `ENV=production`, explicit `CORS_ORIGINS`, HTTPS, `PUBLIC_BASE_URL`.
-- [ ] Flutter web build + hosting; Android APK build for riders/owners (the Android project already exists).
-- [ ] Automated Flutter widget/integration tests for the 3 critical flows (login, checkout, owner accept).
-- [ ] Backups: nightly `pg_dump`; restore rehearsed once.
-- [ ] Seed/reset script for demos (`python seed.py --reset`).
+- [x] Production env: `ENV=production`, explicit `CORS_ORIGINS`, HTTPS, `PUBLIC_BASE_URL`. *(Nov 4, 2026: config.py fail-fast guard + README section)*
+- [ ] Flutter web build + hosting; Android APK build for riders/owners (the Android project already exists). *(APK build blocked by DNS; README section written)*
+- [x] Automated Flutter widget/integration tests for the 3 critical flows (login, checkout, owner accept). *(Nov 4, 2026: frontend/test/critical_flows_test.dart, 5/5 pass)*
+- [x] Backups: nightly `pg_dump`; restore rehearsed once. *(Nov 4, 2026: scripts/backup.py + pg_dump→scratch→verify→drop rehearsed)*
+- [x] Seed/reset script for demos (`python seed.py --reset`). *(Nov 4, 2026: --reset flag + production refusal, rehearsed)*
 - **Acceptance:** fresh machine → working system in < 10 minutes following the README.
 
 ---
