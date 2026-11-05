@@ -82,13 +82,15 @@ class _CabagoButtonState extends State<CabagoButton> {
           Icon(widget.icon, size: widget.small ? 15 : 16.5, color: fg),
           const SizedBox(width: 8),
         ],
-        Text(widget.label,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: fontSize,
-              fontWeight: FontWeight.w700,
-              color: fg,
-              letterSpacing: -0.01,
-            )),
+        Flexible(
+          child: Text(widget.label,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w700,
+                color: fg,
+                letterSpacing: -0.01),
+              overflow: TextOverflow.ellipsis),
+        ),
         if (widget.trailing != null) ...[
           const SizedBox(width: 6),
           widget.trailing!,

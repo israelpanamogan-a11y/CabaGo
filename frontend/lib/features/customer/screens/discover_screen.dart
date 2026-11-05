@@ -301,12 +301,16 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(
+            Expanded(
+              child: Text(
                 filter.isDefault
                     ? "Good places, great taste"
                     : "Matches for your craving",
                 style: const TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.w800)),
+                    fontSize: 22, fontWeight: FontWeight.w800),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const Spacer(),
             SectionAction(
               label: filter.isDefault ? "View all" : "Clear",
@@ -391,8 +395,11 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            const Text("A few things you'll love",
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Expanded(
+              child: const Text("A few things you'll love",
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                  overflow: TextOverflow.ellipsis),
+            ),
             const Spacer(),
             SectionAction(label: "Explore dishes", onTap: () {
               ref.read(lovedDishesProvider);

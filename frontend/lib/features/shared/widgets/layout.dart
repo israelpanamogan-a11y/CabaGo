@@ -233,7 +233,7 @@ class SiteHeader extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: AppSpacing.pageMax),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(56, 16, 56, 16),
+          padding: const EdgeInsets.fromLTRB(28, 16, 28, 16),
           child: Row(
             children: [
               BrandMark(
@@ -409,7 +409,9 @@ class CtaBand extends StatelessWidget {
           constraints: BoxConstraints(
               minHeight: 240,
               minWidth: 220,
-              maxWidth: box.maxWidth * 0.36),
+              // Guard against non-normalized constraints (maxWidth < minWidth)
+              // when the hero band's parent is very narrow.
+              maxWidth: (box.maxWidth * 0.36).clamp(220, double.infinity)),
           decoration: const BoxDecoration(
             gradient: LinearGradient(colors: [Color(0xFFE05A2B), Color(0xFFF8D9C7)]),
           ),
@@ -529,10 +531,11 @@ class DarkFooter extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               const BrandMark(light: true),
               const Spacer(),
-              CabagoButton(label: "Become a partner", style: CabagoButtonStyle.ghost, small: true, onPressed: null),
+              CabagoButton(label: "Partner", style: CabagoButtonStyle.ghost, small: true, onPressed: null),
             ],
           ),
           const SizedBox(height: 40),
@@ -555,13 +558,15 @@ class DarkFooter extends StatelessWidget {
                     top: BorderSide(color: Color(0x14FFFFFF)))),
             child: Row(
               children: [
-                Text("© 2026 CabaGo — Cabadbaran City, Agusan del Norte.",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5, color: AppColors.darkText)),
+                Expanded(
+                    child: Text("© 2026 CabaGo — Cabadbaran City, Agusan del Norte.",
+                        style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5, color: AppColors.darkText))),
                 const Spacer(),
-                Text("Made with 🧡 for hungry neighbors",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5, color: AppColors.darkText)),
+                Expanded(
+                    child: Text("Made with 🧡 for hungry neighbors",
+                        style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12.5, color: AppColors.darkText))),
               ],
             ),
           ),

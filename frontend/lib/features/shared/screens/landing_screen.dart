@@ -109,11 +109,9 @@ class _Hero extends StatelessWidget {
             ),
             const SizedBox(height: 26),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                CabagoButton(
-                    label: "Start an order",
-                    icon: Icons.shopping_bag_rounded,
-                    onPressed: onCta),
+                CabagoButton(label: "Start an order", onPressed: onCta),
                 const SizedBox(width: 12),
                 CabagoButton(
                   label: "Log in",
@@ -127,10 +125,12 @@ class _Hero extends StatelessWidget {
               const Icon(Icons.verified_rounded,
                   size: 15, color: AppColors.successInk),
               const SizedBox(width: 7),
-              Text("Locally owned · Cash on delivery · 20–35 min average",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5, fontWeight: FontWeight.w600,
-                      color: AppColors.inkSoft)),
+              Expanded(
+                child: Text("Locally owned · Cash on delivery · 20–35 min average",
+                    style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5, fontWeight: FontWeight.w600,
+                        color: AppColors.inkSoft)),
+              ),
             ]),
           ],
         );
