@@ -69,9 +69,9 @@ GENERIC_LOGIN_ERROR = "Invalid username or password."
 
 def _now_philippine() -> str:
     """Timestamp in Philippine time for the alert emails (handout §9.2)."""
-    from ..core.seed_values import STUDENT_NUMBER  # noqa: F401
+    from datetime import timezone as _tz
 
-    utc = datetime.utcnow() + timedelta(hours=8)
+    utc = datetime.now(_tz.utc) + timedelta(hours=8)
     return utc.strftime("%d %B %Y, %I:%M %S %p")
 
 
@@ -268,6 +268,9 @@ def register(db: Session, payload: dict, request=None) -> dict:
         "email": _masked_email(email),
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "message": "Account created. Check your email for the verification code.",
+        # Development convenience (no SMTP configured, not production):
+        # the code is echoed back so the demo works without an inbox.
+        **({"dev_code": code} if email_service.expose_codes() else {}),
     }
 
 
@@ -397,6 +400,7 @@ def login(db: Session, payload: dict, request=None) -> dict:
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "forgot_password_available": True,
         "message": "We sent a 6-digit code to your email.",
+        **({"dev_code": code} if email_service.expose_codes() else {}),
     }
 
 
@@ -524,6 +528,7 @@ def forgot_password(db: Session, payload: dict, request=None) -> dict:
         "email": _masked_email(user.email),
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "message": "We sent a password reset code to your email.",
+        **({"dev_code": code} if email_service.expose_codes() else {}),
     }
 
 

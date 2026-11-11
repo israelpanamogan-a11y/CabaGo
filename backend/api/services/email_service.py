@@ -51,6 +51,21 @@ def smtp_configured() -> bool:
     return bool(config["host"] and config["user"] and config["password"])
 
 
+def expose_codes() -> bool:
+    """Should the OTP be echoed back to the client?
+
+    Only in development, and only when no SMTP server is configured - so
+    the demo works on a laptop with no mail account, without ever
+    weakening a production deployment. In production the code only ever
+    travels by email.
+    """
+    if smtp_configured():
+        return False
+    from ..core.config import get_settings
+
+    return not get_settings().is_production
+
+
 def send(
     to_address: str,
     subject: str,

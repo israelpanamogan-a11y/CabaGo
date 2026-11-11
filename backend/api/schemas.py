@@ -78,7 +78,9 @@ class LoginRequest(APIModel):
 
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=64)
-    captcha: str = Field(min_length=1, max_length=10)
+    #: The CAPTCHA answer - optional in the schema so the server can
+    #: answer with its own "Captcha is required." message.
+    captcha: str | None = Field(default=None, max_length=10)
     #: The id handed out with the CAPTCHA image (server keeps the answer).
     captcha_id: str | None = Field(default=None, max_length=64)
 
@@ -103,7 +105,7 @@ class ForgotPasswordRequest(APIModel):
     question_number: int = Field(ge=1, le=8)
     answer: str = Field(min_length=1, max_length=50)
     confirm_answer: str = Field(min_length=1, max_length=50)
-    captcha: str = Field(min_length=1, max_length=10)
+    captcha: str | None = Field(default=None, max_length=10)
     captcha_id: str | None = Field(default=None, max_length=64)
 
 

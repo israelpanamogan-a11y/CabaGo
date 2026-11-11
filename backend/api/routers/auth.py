@@ -39,22 +39,22 @@ refresh_bearer = HTTPBearer(auto_error=False)
 
 
 def _require_captcha(payload: dict, request: Request) -> None:
-    """Verify the CAPTCHA (handout §7.1 - server side)."""
+    """Verify the CAPTCHA (handout §7.1 - server side).
+
+    The CAPTCHA is mandatory: without an id and an answer the request is
+    refused, so deleting the widget in the browser tools changes nothing.
+    """
     captcha_id = payload.get("captcha_id")
     answer = payload.get("captcha")
-    if captcha_id:
-        if not captcha_store.check(captcha_id, answer):
-            activity_log.record(
-                get_db_from_request(request),
-                activity_log.CAPTCHA_FAILED,
-                request=request,
-                username_typed=payload.get("username"),
-            )
-            raise ApiError(400, "Captcha answer is incorrect.", code="CAPTCHA_FAILED")
-        return
-    # The legacy forms carried the answer in the session header.
-    expected = request.headers.get("x-captcha")
-    if expected and (answer or "").strip().lower() != expected.strip().lower():
+    if not captcha_id or not answer:
+        raise ApiError(400, "Captcha is required.", code="CAPTCHA_FAILED")
+    if not captcha_store.check(captcha_id, answer):
+        activity_log.record(
+            get_db_from_request(request),
+            activity_log.CAPTCHA_FAILED,
+            request=request,
+            username_typed=payload.get("username"),
+        )
         raise ApiError(400, "Captcha answer is incorrect.", code="CAPTCHA_FAILED")
 
 
@@ -63,7 +63,7 @@ def get_db_from_request(request: Request) -> Session:
     return request.state.db
 
 
-@router.post("/captcha")
+@router.get("/captcha")
 def captcha(request: Request):
     """Hand out a fresh CAPTCHA image (handout §7.1)."""
     captcha_id, _code, png = captcha_store.issue()
@@ -208,9 +208,9 @@ def refresh(
         user_id = int(payload.get("sub", ""))
     except (TypeError, ValueError):
         raise ApiError(401, "Invalid token. Please sign in again.", code="AUTH")
-    from ..services.auth_service import _find_user
+    from ..db.models import User as UserModel
 
-    user = _find_user(db, str(user_id))
+    user = db.get(UserModel, user_id)
     if user is None:
         raise ApiError(401, "Account no longer exists.", code="AUTH")
     if not user.is_active:
