@@ -410,24 +410,35 @@ class BasketEmpty extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const Text("🧺", style: TextStyle(fontSize: 28)),
-          const SizedBox(height: 10),
-          const Text("Your basket is empty",
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text(
-            "Add something delicious from the spots below.",
-            textAlign: TextAlign.center,
-            style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5, color: AppColors.muted, height: 1.45),
+          // ---- bag icon in a soft circle ---------------------------
+          Container(
+            width: 58,
+            height: 58,
+            decoration: const BoxDecoration(
+              color: AppColors.brandSoft,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.shopping_bag_outlined,
+                size: 26, color: AppColors.brand),
           ),
           const SizedBox(height: 14),
+          const Text("Good things are worth craving.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text(
+            "Your basket is waiting for something delicious. Explore local favorites and fill your next meal.",
+            textAlign: TextAlign.center,
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12, color: AppColors.muted, height: 1.5),
+          ),
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: CabagoButton(
               label: "Browse restaurants",
               small: true,
-              style: CabagoButtonStyle.ghost,
               onPressed: onBrowse,
             ),
           ),

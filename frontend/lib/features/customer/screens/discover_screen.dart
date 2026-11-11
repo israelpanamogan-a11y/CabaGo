@@ -81,12 +81,13 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ---- .dash-topbar -------------------------------------------
+        // ---- .dash-topbar (deliver-to | search | bell) --------------
         Row(
           children: [
             Icon(Icons.location_on_rounded, size: 18, color: AppColors.brand),
             const SizedBox(width: 8),
-            Expanded(
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -97,14 +98,69 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                           fontWeight: FontWeight.w800,
                           letterSpacing: .1,
                           color: AppColors.muted)),
-                  Text(
-                    "Home · ${address?.oneLine ?? "no address yet"}",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          "Home · ${address?.oneLine ?? "no address yet"}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 15, color: AppColors.muted),
+                    ],
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            // ---- search pill, in the top bar (mock layout) -----------
+            Expanded(
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.search_rounded,
+                        size: 17, color: AppColors.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtl,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (v) => ref
+                            .read(discoverFilterProvider.notifier)
+                            .setSearch(v.trim()),
+                        style: const TextStyle(fontSize: 13.5),
+                        decoration: const InputDecoration(
+                          hintText:
+                              "Search dishes, restaurants, or a craving",
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    if (filter.search.isNotEmpty)
+                      GestureDetector(
+                        onTap: () {
+                          _searchCtl.clear();
+                          ref
+                              .read(discoverFilterProvider.notifier)
+                              .setSearch("");
+                        },
+                        child: const Icon(Icons.close_rounded,
+                            size: 15, color: AppColors.muted),
+                      ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -131,47 +187,6 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
           ],
         ),
         const SizedBox(height: 14),
-        // ---- search pill --------------------------------------------
-        Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.search_rounded,
-                  size: 17, color: AppColors.muted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _searchCtl,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (v) =>
-                      ref.read(discoverFilterProvider.notifier).setSearch(v.trim()),
-                  style: const TextStyle(fontSize: 13.5),
-                  decoration: const InputDecoration(
-                    hintText:
-                        "Search dishes, restaurants, or a craving",
-                    border: InputBorder.none,
-                    isDense: true,
-                  ),
-                ),
-              ),
-              if (filter.search.isNotEmpty)
-                GestureDetector(
-                  onTap: () {
-                    _searchCtl.clear();
-                    ref.read(discoverFilterProvider.notifier).setSearch("");
-                  },
-                  child: const Icon(Icons.close_rounded,
-                      size: 15, color: AppColors.muted),
-                ),
-            ],
-          ),
-        ),
         // ---- active-order banner ------------------------------------
         const _ActiveOrderBanner(),
         const SizedBox(height: 22),
@@ -203,7 +218,7 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                     TextSpan(children: [
                       const TextSpan(
                           text:
-                              "A world of flavor, right by your neighborhood. Save "),
+                              "A local favorite made right in your neighborhood. Save "),
                       const TextSpan(
                           text: "big",
                           style: TextStyle(
@@ -219,19 +234,54 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                     style: const TextStyle(
                         fontSize: 13, color: AppColors.inkSoft, height: 1.5),
                   ),
+                  const SizedBox(height: 14),
+                  // ---- promo code pill (mock) ------------------------
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(color: AppColors.brandLine),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.local_offer_outlined,
+                            size: 14, color: AppColors.brand),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text("Save big with code LUNCHLOVE",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.brand)),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             );
+            // The hero photo (mock shows a real food shot).
             final image = Container(
               height: split ? 190 : 130,
+              clipBehavior: Clip.antiAlias,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: AppColors.photoFallback),
               ),
-              child: const Center(
-                  child: Text("🥗", style: TextStyle(fontSize: 40))),
+              child: Image.network(
+                "https://images.unsplash.com/photo-1512621776951-a57141f2eefd"
+                "?auto=format&fit=crop&w=700&q=70",
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Center(
+                    child: Text("🥗", style: TextStyle(fontSize: 40))),
+              ),
             );
             if (split) {
               // IntrinsicHeight, not CrossAxisAlignment.stretch: this row
@@ -272,18 +322,33 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
-              child: Text(
-                filter.isDefault
-                    ? "Good places, great taste"
-                    : "Matches for your craving",
-                style: const TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.w800),
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    filter.isDefault
+                        ? "Good places, great taste"
+                        : "Matches for your craving",
+                    style: const TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.w800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    filter.isDefault
+                        ? "Your neighborhood favorites, delivered to your door."
+                        : "Every spot that matches what you asked for.",
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
             ),
             const Spacer(),
             SectionAction(
-              label: filter.isDefault ? "View all" : "Clear",
+              label: filter.isDefault ? "View all →" : "Clear",
               onTap: () {
                 ref.read(discoverFilterProvider.notifier).setCategory(null);
                 ref.read(discoverFilterProvider.notifier).setSearch("");
@@ -355,6 +420,8 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                       onTap: () =>
                           context.go("/dashboard/restaurant/${r.id}"),
                     ),
+                  // ---- promo tile: the last cell of the grid --------
+                  if (filter.isDefault) const _NeighborhoodPromoTile(),
                 ],
               );
             });
@@ -677,6 +744,65 @@ class _ActiveOrderBannerState extends ConsumerState<_ActiveOrderBanner> {
             onPressed: () => context.go("/dashboard/orders/${order.id}"),
             child: Text("Track →",
                 style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.brand)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Neighborhood promo tile — the last cell of the restaurant grid
+// =====================================================================
+
+class _NeighborhoodPromoTile extends StatelessWidget {
+  const _NeighborhoodPromoTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.brandLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.storefront_rounded,
+                size: 17, color: AppColors.brand),
+          ),
+          const SizedBox(height: 12),
+          const Text("Your neighborhood\nhas great taste.",
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  height: 1.2,
+                  letterSpacing: -0.01)),
+          const SizedBox(height: 8),
+          Text(
+            "Discover the independent kitchens your local Cabadbaran is food for.",
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12, color: AppColors.inkSoft, height: 1.45),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => context.go("/dashboard/orders"),
+            child: const Text("Meet your local favorites  →",
+                style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
                     color: AppColors.brand)),
