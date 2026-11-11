@@ -28,6 +28,7 @@ from api.core.seed_values import (
 )
 from api.db.base import utcnow
 from api.db.models import ActivityLog, OtpCode, SecurityAnswer, User
+from tests.helpers import TEST_PASSWORD
 
 API = "/api/v1"
 
@@ -228,6 +229,41 @@ def test_captcha_is_checked_on_the_server(client, seed):
             "password": "Password123",
             "captcha": code,
             "captcha_id": captcha_id,
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_captcha_is_mandatory(client, seed):
+    """§7.1 - no CAPTCHA means no log-in, whatever the browser does."""
+    # No captcha at all.
+    response = client.post(
+        f"{API}/auth/login",
+        json={"username": "customer@test.ph", "password": TEST_PASSWORD},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "CAPTCHA_FAILED"
+
+    # An id but no answer.
+    captcha_id, _code = _captcha(client)
+    response = client.post(
+        f"{API}/auth/login",
+        json={
+            "username": "customer@test.ph",
+            "password": TEST_PASSWORD,
+            "captcha_id": captcha_id,
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "CAPTCHA_FAILED"
+
+    # An answer but no id.
+    response = client.post(
+        f"{API}/auth/login",
+        json={
+            "username": "customer@test.ph",
+            "password": TEST_PASSWORD,
+            "captcha": "ABCDE",
         },
     )
     assert response.status_code == 400

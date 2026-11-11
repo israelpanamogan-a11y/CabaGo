@@ -204,3 +204,50 @@ def test_me_requires_access_token_and_wraps_user(client, seed):
     headers = auth(client, "customer@test.ph")
     me = client.get(f"{API}/auth/me", headers=headers)
     assert me.status_code == 200
+
+
+def test_profile_update_and_password_change(client, seed):
+    """Name / email edits, and a password change that needs the old one."""
+    headers = auth(client, "customer@test.ph")
+
+    updated = client.patch(
+        f"{API}/users/me",
+        headers=headers,
+        json={"full_name": "Casey Updated", "email": "casey.new@test.ph"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["user"]["full_name"] == "Casey Updated"
+
+    # The wrong current password is refused.
+    wrong = client.patch(
+        f"{API}/users/me",
+        headers=headers,
+        json={
+            "current_password": "NotThePassword1",
+            "new_password": "BrandNew123",
+        },
+    )
+    assert wrong.status_code == 400
+
+    # The right one works.
+    ok = client.patch(
+        f"{API}/users/me",
+        headers=headers,
+        json={
+            "current_password": TEST_PASSWORD,
+            "new_password": "BrandNew123",
+        },
+    )
+    assert ok.status_code == 200, ok.text
+
+    # And the old password cannot be reused.
+    again = client.patch(
+        f"{API}/users/me",
+        headers=headers,
+        json={
+            "current_password": "BrandNew123",
+            "new_password": TEST_PASSWORD,
+        },
+    )
+    assert again.status_code == 400
+    assert again.json()["error"]["code"] == "PASSWORD_REUSED"
