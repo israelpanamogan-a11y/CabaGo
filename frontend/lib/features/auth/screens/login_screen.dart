@@ -1,4 +1,8 @@
-/// Login — split-screen with branded visual (.auth-wrap).
+/// Login - split-screen with branded visual (.auth-wrap).
+///
+/// Two steps (handout §8): username + password + CAPTCHA, then the
+/// 6-digit code the server emails. The session only exists after the
+/// code is accepted.
 library;
 
 import "package:flutter/material.dart";
@@ -8,10 +12,10 @@ import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
-import "../../../core/utils/validators.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
 import "../auth_controller.dart";
+import "../widgets/auth_widgets.dart";
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -22,23 +26,74 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
+  final _captcha = TextEditingController();
+  final _otp = TextEditingController();
   bool _obscure = true;
+  bool _stepTwo = false;
+  int _resendSeconds = 0;
 
   @override
   void dispose() {
-    _email.dispose();
+    _username.dispose();
     _password.dispose();
+    _captcha.dispose();
+    _otp.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  void _startResendTimer() {
+    _resendSeconds = 60;
+    Future<void>.delayed(const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() {
+        if (_resendSeconds > 0) _resendSeconds -= 1;
+      });
+      if (_resendSeconds > 0) _startResendTimer();
+    });
+  }
+
+  Future<void> _submitPassword() async {
     ref.read(authControllerProvider.notifier).clearError();
     if (!_formKey.currentState!.validate()) return;
-    await ref
-        .read(authControllerProvider.notifier)
-        .login(_email.text.trim(), _password.text);
+    final challenge = ref.read(captchaControllerProvider);
+    if (challenge == null) return;
+    final ok = await ref.read(authControllerProvider.notifier).loginWithPassword(
+          username: _username.text.trim(),
+          password: _password.text,
+          captchaId: challenge.id,
+          captchaAnswer: _captcha.text.trim(),
+        );
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _stepTwo = true);
+      _startResendTimer();
+    } else {
+      // A new CAPTCHA after every attempt.
+      ref.read(captchaControllerProvider.notifier).refresh();
+      _captcha.clear();
+    }
+  }
+
+  Future<void> _submitOtp() async {
+    ref.read(authControllerProvider.notifier).clearError();
+    final ok = await ref.read(authControllerProvider.notifier).loginWithOtp(
+          username: _username.text.trim(),
+          code: _otp.text.trim(),
+        );
+    if (!mounted) return;
+    if (ok) {
+      final home = ref.read(currentUserProvider);
+      final role = home?.role ?? "customer";
+      context.go(role == "admin"
+          ? "/admin"
+          : role == "restaurant"
+              ? "/owner"
+              : role == "rider"
+                  ? "/rider"
+                  : "/dashboard");
+    }
   }
 
   @override
@@ -107,7 +162,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               letterSpacing: -0.02)),
                       const SizedBox(height: 10),
                       Text(
-                        "Log in to pick up where your cravings left off.",
+                        _stepTwo
+                            ? "Enter the 6-digit code we emailed you."
+                            : "Log in to pick up where your cravings left off.",
                         style: GoogleFonts.plusJakartaSans(
                             fontSize: 14.5, color: AppColors.muted),
                       ),
@@ -116,82 +173,135 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         AuthErrorBanner(message: error),
                         const SizedBox(height: 16),
                       ],
-                      AuthField(
-                        controller: _email,
-                        label: "Email",
-                        hint: "you@cabago.ph",
-                        icon: Icons.alternate_email_rounded,
-                        validator: Validators.email,
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _password,
-                        label: "Password",
-                        hint: "Your password",
-                        icon: Icons.lock_outline_rounded,
-                        obscureText: _obscure,
-                        onToggleObscure: () =>
-                            setState(() => _obscure = !_obscure),
-                        validator: (v) => (v ?? "").isEmpty
-                            ? "Password is required."
-                            : null,
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: [
-                          const Text("Forgot your password?",
-                              style: TextStyle(
-                                  fontSize: 13, color: AppColors.muted)),
-                          const Spacer(),
-                          InkWell(
-                            onTap: () {},
-                            child: Text("Reset it",
-                                style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 13,
+                      if (!_stepTwo) ...[
+                        AuthField(
+                          controller: _username,
+                          label: "Username or email",
+                          hint: "you@cabago.ph",
+                          icon: Icons.alternate_email_rounded,
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? "Username or email is required."
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _password,
+                          label: "Password",
+                          hint: "Your password",
+                          icon: Icons.lock_outline_rounded,
+                          obscureText: _obscure,
+                          onToggleObscure: () =>
+                              setState(() => _obscure = !_obscure),
+                          validator: (v) => (v == null || v.isEmpty)
+                              ? "Password is required."
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        // CAPTCHA - checked on the server (§7).
+                        Text("CAPTCHA",
+                            style: GoogleFonts.plusJakartaSans(
+                                fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _captcha,
+                                textCapitalization: TextCapitalization.characters,
+                                decoration: const InputDecoration(
+                                    hintText: "Type the code"),
+                                validator: (v) => (v == null || v.trim().isEmpty)
+                                    ? "Captcha is required."
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            const CaptchaImage(),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: GestureDetector(
+                            onTap: () => context.go("/forgot-password"),
+                            child: const Text("Forgot your password?",
+                                style: TextStyle(
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.brand)),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      CabagoBlockButton(
-                        label: busy ? "Signing in…" : "Log in",
-                        icon: Icons.login_rounded,
-                        onPressed: busy ? null : _submit,
-                      ),
-                      const SizedBox(height: 22),
-                      Center(
-                        child: Text(
-                          "By continuing you agree to CabaGo's friendly terms.",
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12, color: AppColors.muted),
+                        ),
+                      ] else ...[
+                        OtpField(
+                          controller: _otp,
+                          helper:
+                              "The code expires in 4 minutes. Check your inbox.",
+                          onCompleted: (_) => _submitOtp(),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            const Icon(Icons.mail_outline_rounded,
+                                size: 15, color: AppColors.muted),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                "Sent to the email on your account.",
+                                style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12.5, color: AppColors.muted),
+                              ),
+                            ),
+                            if (_resendSeconds > 0)
+                              Text("Resend in ${_resendSeconds}s",
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.muted))
+                            else
+                              GestureDetector(
+                                onTap: () {
+                                  ref
+                                      .read(authControllerProvider.notifier)
+                                      .resendLoginCode(_username.text.trim());
+                                  _startResendTimer();
+                                },
+                                child: const Text("Resend code",
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.brand)),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: CabagoButton(
+                          label: _stepTwo ? "Verify and sign in" : "Log in",
+                          onPressed:
+                              busy ? null : (_stepTwo ? _submitOtp : _submitPassword),
                         ),
                       ),
+                      if (!_stepTwo) ...[
+                        const SizedBox(height: 16),
+                        Center(
+                          child: GestureDetector(
+                            onTap: () => context.go("/privacy-notice"),
+                            child: const Text("Read our Privacy Notice",
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                    decoration: TextDecoration.underline)),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(56, 0, 56, 20),
-          child: Row(
-            children: [
-              Text("CabaGo — food delivery from your neighborhood",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12, color: AppColors.muted)),
-              const Spacer(),
-              GestureDetector(
-                onTap: () => context.go("/register"),
-                child: Text("Create an account",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.muted)),
-              ),
-            ],
           ),
         ),
       ],

@@ -223,6 +223,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           _townBaseline = _cloneTownProfile(fresh);
           _townRev++;
         }
+      } else if (tab == "security") {
+        await _loadSecurity();
       } else if (tab == "audit") {
         final page = silent ? _auditPage : 1;
         final data = await ApiClient.instance.get(ApiEndpoints.adminAuditLogs,
@@ -1013,6 +1015,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ("promos", "Promo codes", Icons.local_offer_rounded),
           ("town", "Town setup", Icons.map_rounded),
           ("audit", "Audit log", Icons.fact_check_rounded),
+          ("security", "Security", Icons.security_rounded),
         ];
 
         final bodyContent = _tab == "dashboard"
@@ -1031,7 +1034,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                     ? _buildPromos()
                                     : _tab == "town"
                                         ? _buildTown()
-                                        : _buildAudit();
+                                        : _tab == "security"
+                                            ? _buildSecurity()
+                                            : _buildAudit();
 
         final body = SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(26, 22, 26, 44),
@@ -6421,6 +6426,438 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   // Audit log tab — mock: "Audit log" (expandable, read-only).
   // =====================================================================
 
+  // =====================================================================
+  // Security tab - the monitoring dashboard (handout §13)
+  // =====================================================================
+
+  Map<String, dynamic> _securitySummary = const {};
+  List<Map<String, dynamic>> _securityHourly = const [];
+  List<Map<String, dynamic>> _securityTopIps = const [];
+  List<Map<String, dynamic>> _securityFlags = const [];
+  List<Map<String, dynamic>> _securityEvents = const [];
+  String _securityEventType = "";
+  String _securityUsername = "";
+  String _securityIp = "";
+
+  Future<void> _loadSecurity() async {
+    try {
+      final summary =
+          await ApiClient.instance.get(ApiEndpoints.adminSecurityDashboard);
+      final hourly =
+          await ApiClient.instance.get(ApiEndpoints.adminSecurityHourly);
+      final ips = await ApiClient.instance.get(ApiEndpoints.adminSecurityTopIps);
+      final flags =
+          await ApiClient.instance.get(ApiEndpoints.adminSecurityFlags);
+      final events = await ApiClient.instance.get(
+        ApiEndpoints.adminSecurityActivity,
+        query: {
+          "page": 1,
+          "per_page": 50,
+          if (_securityEventType.isNotEmpty) "event_type": _securityEventType,
+          if (_securityUsername.isNotEmpty) "username": _securityUsername,
+          if (_securityIp.isNotEmpty) "ip_address": _securityIp,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _securitySummary =
+            ((summary["summary"] ?? const {}) as Map).cast<String, dynamic>();
+        _securityHourly =
+            List<Map<String, dynamic>>.from((hourly["items"] ?? const []) as List);
+        _securityTopIps =
+            List<Map<String, dynamic>>.from((ips["items"] ?? const []) as List);
+        _securityFlags =
+            List<Map<String, dynamic>>.from((flags["items"] ?? const []) as List);
+        _securityEvents =
+            List<Map<String, dynamic>>.from((events["items"] ?? const []) as List);
+      });
+    } catch (e) {
+      _showError(e);
+    }
+  }
+
+  Widget _buildSecurity() {
+    final s = _securitySummary;
+    final maxHour = _securityHourly.fold<int>(
+            0, (best, row) => (row["count"] as int? ?? 0) > best ? row["count"] as int : best) +
+        1;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("Security monitoring",
+            style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.02)),
+        const SizedBox(height: 4),
+        Text("A read-only view of the activity log - nothing here can be edited or deleted.",
+            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 18),
+        // 1. Today's summary cards (§13.2 element 1)
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _SecurityStat(
+                label: "Successful log-ins",
+                value: "${s["successful_logins"] ?? 0}",
+                tone: "green"),
+            _SecurityStat(
+                label: "Failed log-ins",
+                value: "${s["failed_logins"] ?? 0}",
+                tone: "red"),
+            _SecurityStat(
+                label: "Lockouts today",
+                value: "${s["accounts_locked_now"] ?? 0}",
+                tone: "amber"),
+            _SecurityStat(
+                label: "IPs blocked",
+                value: "${s["ips_blocked_now"] ?? 0}",
+                tone: "red"),
+            _SecurityStat(
+                label: "OTPs sent",
+                value: "${s["otps_sent"] ?? 0}",
+                tone: "plain"),
+            _SecurityStat(
+                label: "OTPs failed",
+                value: "${s["otps_failed"] ?? 0}",
+                tone: "amber"),
+            _SecurityStat(
+                label: "Alert emails",
+                value: "${s["alert_emails_sent"] ?? 0}",
+                tone: "plain"),
+          ],
+        ),
+        const SizedBox(height: 18),
+        // 2 + 3. Failed log-ins per hour and the top IPs.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: _TableCard(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 14, 18, 10),
+                    child: Text("Failed log-ins per hour",
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+                    child: SizedBox(
+                      height: 150,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (final row in _securityHourly)
+                            Expanded(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 2),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Container(
+                                      height:
+                                          26 * ((row["count"] as int? ?? 0) / maxHour),
+                                      decoration: BoxDecoration(
+                                        color: (row["count"] as int? ?? 0) > 0
+                                            ? AppColors.brand
+                                            : AppColors.line,
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                                top: Radius.circular(3)),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      "${(row["hour"] as String? ?? "").split(" ").last}",
+                                      style: const TextStyle(
+                                          fontSize: 8.5,
+                                          color: AppColors.muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              flex: 2,
+              child: _TableCard(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 14, 18, 10),
+                    child: Text("Top IP addresses",
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink)),
+                  ),
+                  if (_securityTopIps.isEmpty)
+                    _EmptyTableRow(
+                      message: "No failed log-ins in the last 24 hours.",
+                      icon: Icons.public_rounded,
+                    )
+                  else
+                    for (final row in _securityTopIps)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 7),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text("${row["ip_address"]}",
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink)),
+                            ),
+                            Text("${row["failures"]} failures",
+                                style: const TextStyle(
+                                    fontSize: 12, color: AppColors.muted)),
+                            const SizedBox(width: 8),
+                            _MonoPill(
+                              label: (row["blocked"] == true) ? "Blocked" : "Open",
+                              tone: (row["blocked"] == true)
+                                  ? _MonoTone.amber
+                                  : _MonoTone.muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                  const SizedBox(height: 10),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        // 4. Flags written by scripts/monitor.py
+        _TableCard(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 14, 18, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.flag_rounded, size: 16, color: AppColors.brand),
+                  SizedBox(width: 8),
+                  Text("Findings from the monitoring script",
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
+                ],
+              ),
+            ),
+            if (_securityFlags.isEmpty)
+              _EmptyTableRow(
+                message:
+                    "No findings yet - run \"python scripts/monitor.py\" to scan the log.",
+                icon: Icons.flag_outlined,
+              )
+            else
+              for (final flag in _securityFlags)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  child: Row(
+                    children: [
+                      _MonoPill(
+                        label: "${flag["severity"]}",
+                        tone: (flag["severity"] == "HIGH")
+                            ? _MonoTone.amber
+                            : (flag["severity"] == "LOW")
+                                ? _MonoTone.muted
+                                : _MonoTone.brand,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text("${flag["pattern"]}",
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink)),
+                            Text("${flag["summary"] ?? ""}",
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: AppColors.muted)),
+                          ],
+                        ),
+                      ),
+                      Text("${flag["target"]}",
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.inkSoft)),
+                    ],
+                  ),
+                ),
+            const SizedBox(height: 10),
+          ],
+        ),
+        const SizedBox(height: 16),
+        // 5. The latest events, with filters
+        _TableCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text("Recent events",
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
+                  SizedBox(
+                    width: 180,
+                    child: TextField(
+                      onChanged: (v) => setState(() => _securityUsername = v),
+                      decoration: const InputDecoration(
+                        hintText: "Username",
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 180,
+                    child: TextField(
+                      onChanged: (v) => setState(() => _securityIp = v),
+                      decoration: const InputDecoration(
+                        hintText: "IP address",
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      value: _securityEventType.isEmpty ? null : _securityEventType,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                          labelText: "Event type", isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: "", child: Text("All events")),
+                        DropdownMenuItem(
+                            value: "LOGIN_FAILED", child: Text("LOGIN_FAILED")),
+                        DropdownMenuItem(
+                            value: "LOGIN_SUCCESS",
+                            child: Text("LOGIN_SUCCESS")),
+                        DropdownMenuItem(
+                            value: "OTP_FAILED", child: Text("OTP_FAILED")),
+                        DropdownMenuItem(
+                            value: "LOCKOUT_TIER_1",
+                            child: Text("LOCKOUT_TIER_1")),
+                        DropdownMenuItem(
+                            value: "IP_BLOCKED", child: Text("IP_BLOCKED")),
+                        DropdownMenuItem(
+                            value: "ADMIN_ACCESS_DENIED",
+                            child: Text("ADMIN_ACCESS_DENIED")),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _securityEventType = v ?? ""),
+                    ),
+                  ),
+                  CabagoButton(
+                    label: "Apply",
+                    small: true,
+                    onPressed: _loadSecurity,
+                  ),
+                ],
+              ),
+            ),
+            _TableHeader(
+              children: [
+                _HeaderCell("WHEN", flex: 2),
+                _HeaderCell("EVENT", flex: 2),
+                _HeaderCell("USERNAME TYPED", flex: 2),
+                _HeaderCell("IP", flex: 2),
+                _HeaderCell("DETAIL", flex: 3),
+              ],
+            ),
+            if (_securityEvents.isEmpty)
+              _EmptyTableRow(
+                message: "No events match these filters.",
+                icon: Icons.fact_check_outlined,
+              )
+            else
+              for (final row in _securityEvents)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: const BoxDecoration(
+                    border:
+                        Border(bottom: BorderSide(color: AppColors.line)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: Text(
+                          formatDateTime(row["created_at"] as String?),
+                          style: const TextStyle(
+                              fontSize: 11.5, color: AppColors.muted),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text("${row["event_type"]}",
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink)),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text("${row["username_typed"] ?? "-"}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.inkSoft)),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: Text("${row["ip_address"] ?? "-"}",
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.inkSoft)),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text("${row["details"] ?? ""}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 11.5, color: AppColors.muted)),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _BottomNote(
+          icon: Icons.lock_clock_rounded,
+          text:
+              "Audit events are read-only. Rows are only ever added - the dashboard never edits or deletes them.",
+        ),
+      ],
+    );
+  }
+
   Widget _buildAudit() {
     final visible = _visibleAuditLogs();
     final allCount = _auditLogs.length;
@@ -6924,6 +7361,55 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SecurityStat extends StatelessWidget {
+  const _SecurityStat({
+    required this.label,
+    required this.value,
+    required this.tone,
+  });
+
+  final String label;
+  final String value;
+  final String tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (tone) {
+      "green" => AppColors.successInk,
+      "red" => AppColors.errorInk,
+      "amber" => AppColors.statusPreparing,
+      _ => AppColors.ink,
+    };
+    return Container(
+      width: 150,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value,
+              style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  height: 1.1,
+                  color: color)),
+          const SizedBox(height: 4),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted)),
         ],
       ),
     );

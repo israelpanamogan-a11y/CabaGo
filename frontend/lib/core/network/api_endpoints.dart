@@ -26,7 +26,14 @@ abstract class ApiConfig {
 abstract class ApiEndpoints {
   // auth
   static const String register = "/auth/register";
+  static const String registerVerify = "/auth/register/verify";
   static const String login = "/auth/login";
+  static const String loginVerify = "/auth/login/verify";
+  static const String loginResend = "/auth/login/resend";
+  static const String forgotPassword = "/auth/forgot-password";
+  static const String changePassword = "/auth/change-password";
+  static const String captcha = "/auth/captcha";
+  static const String securityQuestions = "/auth/security-questions";
   static const String refresh = "/auth/refresh";
   static const String logout = "/auth/logout";
   static const String me = "/auth/me";
@@ -97,6 +104,12 @@ abstract class ApiEndpoints {
 
   // admin
   static const String adminStats = "/admin/stats";
+  static const String adminSecurityDashboard = "/admin/security/dashboard";
+  static const String adminSecurityActivity = "/admin/security/activity";
+  static const String adminSecurityFlags = "/admin/security/flags";
+  static const String adminSecurityTopIps = "/admin/security/top-ips";
+  static const String adminSecurityHourly = "/admin/security/failed-logins-per-hour";
+  static const String adminSecurityEventTypes = "/admin/security/event-types";
   static const String adminRiders = "/admin/riders";
   static const String adminAuditLogs = "/admin/audit-logs";
   static const String adminUsers = "/admin/users";

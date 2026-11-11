@@ -1,0 +1,172 @@
+/// CAPTCHA field (handout §7).
+///
+/// The image comes from the server and the answer is checked there too -
+/// deleting this widget in the browser changes nothing.
+library;
+
+import "dart:typed_data";
+
+import "package:flutter/material.dart";
+import "package:flutter_riverpod/flutter_riverpod.dart";
+import "package:google_fonts/google_fonts.dart";
+
+import "../../../core/network/api_client.dart";
+import "../../../core/network/auth_repository.dart";
+import "../../../core/theme/app_colors.dart";
+import "../../../core/theme/app_tokens.dart";
+
+/// The current CAPTCHA challenge (id + image) for a form.
+class CaptchaState {
+  const CaptchaState({required this.id, required this.imageBytes});
+
+  final String id;
+  final List<int> imageBytes;
+}
+
+class CaptchaController extends StateNotifier<CaptchaState?> {
+  CaptchaController() : super(null) {
+    refresh();
+  }
+
+  AuthRepository get _repo => AuthRepository(ApiClient.instance);
+
+  /// Ask the server for a new image (a new code after every attempt).
+  Future<void> refresh() async {
+    try {
+      final challenge = await _repo.captcha();
+      if (!mounted) return;
+      state = CaptchaState(
+        id: challenge.id,
+        imageBytes: challenge.imageBytes,
+      );
+    } catch (_) {
+      // Offline: leave the previous image in place.
+    }
+  }
+}
+
+final captchaControllerProvider =
+    StateNotifierProvider<CaptchaController, CaptchaState?>(
+        (ref) => CaptchaController());
+
+/// Image + refresh button. The typed answer lives in the form.
+class CaptchaImage extends ConsumerWidget {
+  const CaptchaImage({super.key, this.height = 44});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final challenge = ref.watch(captchaControllerProvider);
+    return Row(
+      children: [
+        Container(
+          height: height,
+          width: height * 2.9,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: (challenge == null || challenge.imageBytes.isEmpty)
+              ? const Center(
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : Image.memory(
+                  Uint8List.fromList(challenge.imageBytes),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Center(
+                    child: Icon(Icons.image_not_supported_outlined,
+                        size: 18, color: AppColors.muted),
+                  ),
+                ),
+        ),
+        const SizedBox(width: 8),
+        Tooltip(
+          message: "New CAPTCHA",
+          child: InkWell(
+            onTap: () =>
+                ref.read(captchaControllerProvider.notifier).refresh(),
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                border: Border.all(color: AppColors.line),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.refresh_rounded, size: 16, color: AppColors.inkSoft),
+                  SizedBox(width: 6),
+                  Text("Refresh",
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.inkSoft)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The six-digit OTP input (register / log-in / reset).
+class OtpField extends StatelessWidget {
+  const OtpField({
+    super.key,
+    required this.controller,
+    this.helper,
+    this.onCompleted,
+  });
+
+  final TextEditingController controller;
+  final String? helper;
+  final ValueChanged<String>? onCompleted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("6-digit code",
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 13.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 8,
+          ),
+          decoration: const InputDecoration(
+            hintText: "000000",
+            counterText: "",
+          ),
+          onChanged: (value) {
+            if (value.length == 6) onCompleted?.call(value);
+          },
+        ),
+        if (helper != null) ...[
+          const SizedBox(height: 6),
+          Text(helper!,
+              style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12, color: AppColors.muted)),
+        ],
+      ],
+    );
+  }
+}

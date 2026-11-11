@@ -1,6 +1,12 @@
-/// Register — mirrors templates/register.html 1:1:
-/// welcome note (HELLOCABA), name row, email, phone, optional address,
-/// password + confirm with the 8-char/number rule, terms, Google stub.
+/// Register - the full account form (handout §4).
+///
+/// Core fields (ID Number, split names, birthdate, six-part address,
+/// email, username, password), this system's own fields (contact number,
+/// cuisine preference, allergies, delivery landmark), the three
+/// authentication questions and the RA 10173 privacy consent.
+///
+/// The account is created but not verified: the server emails a 6-digit
+/// code, and the second step accepts it.
 library;
 
 import "package:flutter/material.dart";
@@ -13,8 +19,8 @@ import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/validators.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
-import "../../profile/address_providers.dart";
 import "../auth_controller.dart";
+import "../widgets/auth_widgets.dart";
 import "login_screen.dart" show AuthErrorBanner, AuthField;
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -26,26 +32,68 @@ class RegisterScreen extends ConsumerStatefulWidget {
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
+
+  // core fields
+  final _idNumber = TextEditingController();
   final _firstName = TextEditingController();
+  final _middleName = TextEditingController();
   final _lastName = TextEditingController();
+  final _nameExtension = TextEditingController();
+  final _birthdate = TextEditingController();
+  final _street = TextEditingController();
+  final _barangay = TextEditingController();
+  final _city = TextEditingController(text: "Cabadbaran City");
+  final _province = TextEditingController(text: "Agusan Del Norte");
+  final _country = TextEditingController(text: "Philippines");
+  final _zip = TextEditingController();
   final _email = TextEditingController();
-  final _phone = TextEditingController();
-  final _address = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
-  bool _obscure = true;
-  bool _obscureConfirm = true;
-  bool _terms = false;
-  String? _termsError;
 
-  /// Selected Cabadbaran barangay — required once a street is typed.
-  String? _barangayValue;
+  // system fields
+  final _phone = TextEditingController();
+  final _allergies = TextEditingController();
+  final _landmark = TextEditingController();
+
+  // security questions
+  final _answer1 = TextEditingController();
+  final _answer2 = TextEditingController();
+  final _answer3 = TextEditingController();
+
+  bool _obscure = true;
+  bool _consent = false;
+  bool _stepTwo = false;
+  String? _consentError;
+  String? _cuisine;
+  String? _extension;
+  final _otp = TextEditingController();
+  List<Map<String, dynamic>> _questions = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuestions();
+  }
+
+  Future<void> _loadQuestions() async {
+    try {
+      final questions =
+          await ref.read(authControllerProvider.notifier).securityQuestions();
+      if (!mounted) return;
+      setState(() => _questions = questions);
+    } catch (_) {
+      // The form still works without the drop-down.
+    }
+  }
 
   @override
   void dispose() {
     for (final c in [
-      _firstName, _lastName, _email, _phone,
-      _address, _password, _confirm,
+      _idNumber, _firstName, _middleName, _lastName, _nameExtension,
+      _birthdate, _street, _barangay, _city, _province, _country, _zip,
+      _email, _username, _password, _confirm, _phone, _allergies, _landmark,
+      _answer1, _answer2, _answer3, _otp,
     ]) {
       c.dispose();
     }
@@ -54,23 +102,63 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _submit() async {
     ref.read(authControllerProvider.notifier).clearError();
-    setState(() => _termsError = null);
+    setState(() => _consentError = null);
     if (!_formKey.currentState!.validate()) return;
-    if (!_terms) {
-      setState(() => _termsError =
-          "Please agree to the Terms of service to continue.");
+    if (!_consent) {
+      setState(() => _consentError =
+          "You must agree to the Privacy Notice to register.");
       return;
     }
-    final fullName =
-        "${_firstName.text.trim()} ${_lastName.text.trim()}".trim();
-    await ref.read(authControllerProvider.notifier).register(
-          fullName: fullName,
-          email: _email.text.trim(),
-          password: _password.text,
-          phone: _phone.text.trim(),
-          address: _address.text.trim(),
-          barangay: _barangayValue,
+    final ok = await ref.read(authControllerProvider.notifier).register({
+          "id_number": _idNumber.text.trim(),
+          "first_name": _firstName.text.trim(),
+          if (_middleName.text.trim().isNotEmpty)
+            "middle_name": _middleName.text.trim(),
+          "last_name": _lastName.text.trim(),
+          if (_extension != null && _extension!.isNotEmpty)
+            "name_extension": _extension,
+          "birthdate": _birthdate.text.trim(),
+          "purok_street": _street.text.trim(),
+          "barangay": _barangay.text.trim(),
+          "city": _city.text.trim(),
+          "province": _province.text.trim(),
+          "country": _country.text.trim(),
+          "zip_code": _zip.text.trim(),
+          "email": _email.text.trim(),
+          "username": _username.text.trim(),
+          "password": _password.text,
+          "confirm_password": _confirm.text,
+          "phone": _phone.text.trim(),
+          if (_cuisine != null && _cuisine!.isNotEmpty)
+            "cuisine_preference": _cuisine,
+          if (_allergies.text.trim().isNotEmpty)
+            "allergies": _allergies.text.trim(),
+          if (_landmark.text.trim().isNotEmpty)
+            "delivery_landmark": _landmark.text.trim(),
+          "answer_1": _answer1.text.trim(),
+          "answer_2": _answer2.text.trim(),
+          "answer_3": _answer3.text.trim(),
+          "privacy_consent": true,
+          "website": "",
+        });
+    if (!mounted) return;
+    if (ok) setState(() => _stepTwo = true);
+  }
+
+  Future<void> _verify() async {
+    final ok = await ref.read(authControllerProvider.notifier).verifyRegistration(
+          username: _username.text.trim(),
+          code: _otp.text.trim(),
         );
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Account verified. Welcome to CabaGo!",
+            style: TextStyle(fontSize: 13)),
+        behavior: SnackBarBehavior.floating,
+      ));
+      context.go("/dashboard");
+    }
   }
 
   @override
@@ -107,7 +195,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 24),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
+                constraints: const BoxConstraints(maxWidth: 520),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -121,7 +209,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             const Icon(Icons.arrow_back_rounded,
                                 size: 15, color: AppColors.inkSoft),
                             const SizedBox(width: 8),
-                            Text("back to discovering",
+                            Text("Back to home",
                                 style: GoogleFonts.plusJakartaSans(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w600,
@@ -130,314 +218,377 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Eyebrow(text: "There's a place for you here"),
+                      const Eyebrow(text: "Create your account"),
                       const SizedBox(height: 10),
-                      Text("Let's dig in.",
+                      Text("Pull up a chair, kababayan.",
                           style: GoogleFonts.plusJakartaSans(
-                              fontSize: 34,
+                              fontSize: 32,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.02)),
-                      const SizedBox(height: 10),
-                      Text("Create an account. Find your next favorite.",
-                          style: GoogleFonts.plusJakartaSans(
-                              fontSize: 14.5, color: AppColors.muted)),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 8),
+                      Text(
+                        _stepTwo
+                            ? "We sent a 6-digit code to your email. Enter it to activate your account."
+                            : "Your details, your orders, your neighbourhood's favourite food.",
+                        style: GoogleFonts.plusJakartaSans(
+                            fontSize: 14, color: AppColors.muted, height: 1.5),
+                      ),
+                      const SizedBox(height: 22),
                       if (error != null && error.isNotEmpty) ...[
                         AuthErrorBanner(message: error),
                         const SizedBox(height: 16),
                       ],
-                      // .welcome-note — 🎂 ₱100 off / HELLOCABA copy.
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.brandSoft,
-                          borderRadius:
-                              BorderRadius.circular(AppRadius.field),
-                          border:
-                              Border.all(color: AppColors.brandLine),
+                      if (!_stepTwo) ...[
+                        _SectionTitle("Your details"),
+                        AuthField(
+                          controller: _idNumber,
+                          label: "ID Number",
+                          hint: "xxxx-xxxx",
+                          icon: Icons.badge_outlined,
+                          validator: Validators.idNumber,
                         ),
-                        child: Row(
+                        const SizedBox(height: 14),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text("🎂", style: TextStyle(fontSize: 18)),
-                            const SizedBox(width: 10),
                             Expanded(
-                              child: Text.rich(
-                                TextSpan(children: [
-                                  const TextSpan(
-                                      text: "A warm welcome: "),
-                                  TextSpan(
-                                      text: "₱100 off",
-                                      style: GoogleFonts.plusJakartaSans(
-                                          fontWeight: FontWeight.w800)),
-                                  const TextSpan(
-                                      text:
-                                          " your first order. Use "),
-                                  TextSpan(
-                                      text: "HELLOCABA",
-                                      style: GoogleFonts.plusJakartaSans(
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.brand)),
-                                  const TextSpan(
-                                      text: " on orders of ₱500+."),
-                                ]),
-                                style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12.5,
-                                    color: AppColors.ink,
-                                    height: 1.45),
+                              child: AuthField(
+                                controller: _firstName,
+                                label: "First Name",
+                                hint: "Juan",
+                                icon: Icons.person_outline_rounded,
+                                validator: (v) =>
+                                    Validators.namePart(v, "First Name"),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: AuthField(
+                                controller: _middleName,
+                                label: "Middle Name",
+                                hint: "Optional",
+                                icon: Icons.person_outline_rounded,
+                                optionalLabel: "optional",
+                                validator: (v) => (v == null || v.trim().isEmpty)
+                                    ? null
+                                    : Validators.namePart(v, "Middle Name"),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 20),
-                      // .name-row — first + last side by side.
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: AuthField(
-                              controller: _firstName,
-                              label: "First name",
-                              hint: "Alex",
-                              icon: Icons.person_outline_rounded,
-                              validator: Validators.fullName,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: AuthField(
-                              controller: _lastName,
-                              label: "Last name",
-                              hint: "Morgan",
-                              icon: Icons.person_outline_rounded,
-                              validator: (v) {
-                                final value = (v ?? "").trim();
-                                if (value.isEmpty) {
-                                  return "Last name is required.";
-                                }
-                                return null;
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _email,
-                        label: "Email address",
-                        hint: "you@example.com",
-                        icon: Icons.alternate_email_rounded,
-                        validator: Validators.email,
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _phone,
-                        label: "Phone number",
-                        hint: "0917 123 4567",
-                        icon: Icons.call_outlined,
-                        validator: (v) => Validators.phone(v, required: true),
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _address,
-                        label: "Delivery address",
-                        hint: "Purok 2, M.R. Palma St., Cabadbaran City",
-                        icon: Icons.home_outlined,
-                        validator: null,
-                        optionalLabel: "(optional)",
-                      ),
-                      const SizedBox(height: 14),
-                      // Barangay dropdown from the delivery-area lookup —
-                      // only real, deliverable Cabadbaran barangays.
-                      ref.watch(barangaysProvider).when(
-                        loading: () => const SizedBox(
-                            height: 64,
-                            child: Center(
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 3,
-                                    color: AppColors.brand))),
-                        error: (e, _) => Text(
-                            "Barangay list unavailable — is the backend running?",
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12.5,
-                                color: AppColors.errorInk)),
-                        data: (rows) {
-                          final open = rows
-                              .where((b) => b.isDeliverable)
-                              .toList()
-                            ..sort((a, b) =>
-                                a.name.compareTo(b.name));
-                          return Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Text.rich(
-                                  TextSpan(children: [
-                                    const TextSpan(text: "Barangay"),
-                                    TextSpan(
-                                        text:
-                                            " (required with an address)",
-                                        style: GoogleFonts.plusJakartaSans(
-                                            fontSize: 12,
-                                            color: AppColors.muted)),
-                                  ]),
-                                  style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 6),
-                              DropdownButtonFormField<String>(
-                                initialValue: _barangayValue,
-                                isDense: true,
+                        const SizedBox(height: 14),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: AuthField(
+                                controller: _lastName,
+                                label: "Family Name",
+                                hint: "Dela Cruz",
+                                icon: Icons.person_outline_rounded,
                                 validator: (v) =>
-                                    _address.text.trim().isNotEmpty &&
-                                            (v == null || v.isEmpty)
-                                        ? "Pick the barangay your address is in — we deliver inside Cabadbaran City only."
-                                        : null,
-                                hint: const Text(
-                                    "Select a Cabadbaran barangay",
-                                    style: TextStyle(fontSize: 13.5)),
-                                decoration: const InputDecoration(
-                                  isDense: true,
-                                  prefixIcon: Icon(
-                                      Icons.location_city_rounded,
-                                      size: 18),
-                                  border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.all(
-                                          Radius.circular(12))),
-                                ),
-                                items: [
-                                  for (final b in open)
-                                    DropdownMenuItem(
-                                        value: b.name,
-                                        child: Text(b.name,
-                                            style: const TextStyle(
-                                                fontSize: 13.5))),
-                                ],
-                                onChanged: (v) => setState(
-                                    () => _barangayValue = v),
+                                    Validators.namePart(v, "Family Name"),
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                  "CabaGo delivers inside Cabadbaran City only.",
-                                  style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11.5,
-                                      color: AppColors.muted)),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _password,
-                        label: "Password",
-                        hint: "Create a strong password",
-                        icon: Icons.lock_outline_rounded,
-                        obscureText: _obscure,
-                        onToggleObscure: () =>
-                            setState(() => _obscure = !_obscure),
-                        validator: Validators.password,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6, left: 2),
-                        child: Text(
-                            "At least 8 characters, including a number.",
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12, color: AppColors.muted)),
-                      ),
-                      const SizedBox(height: 14),
-                      AuthField(
-                        controller: _confirm,
-                        label: "Confirm password",
-                        hint: "Repeat your password",
-                        icon: Icons.lock_reset_outlined,
-                        obscureText: _obscureConfirm,
-                        onToggleObscure: () => setState(
-                            () => _obscureConfirm = !_obscureConfirm),
-                        validator: (v) =>
-                            Validators.confirmPassword(v, _password.text),
-                      ),
-                      const SizedBox(height: 18),
-                      // .terms-row
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: Checkbox(
-                              value: _terms,
-                              onChanged: (v) =>
-                                  setState(() => _terms = v ?? false),
-                              activeColor: AppColors.brand,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text.rich(
-                              TextSpan(children: [
-                                const TextSpan(text: "I agree to CabaGo's "),
-                                TextSpan(
-                                    text: "Terms of service",
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.brand)),
-                                const TextSpan(text: " and "),
-                                TextSpan(
-                                    text: "Privacy policy",
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.brand)),
-                                const TextSpan(text: "."),
-                              ]),
-                              style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 13, color: AppColors.inkSoft),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _DropdownField(
+                                label: "Name Extension",
+                                value: _extension,
+                                hint: "Optional",
+                                options: const [
+                                  "Jr.",
+                                  "Sr.",
+                                  "I",
+                                  "II",
+                                  "III",
+                                  "IV",
+                                  "IX",
+                                  "X",
+                                ],
+                                onChanged: (v) =>
+                                    setState(() => _extension = v),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      if (_termsError != null) ...[
-                        const SizedBox(height: 8),
-                        Text(_termsError!,
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 12,
-                                color: AppColors.errorInk,
-                                fontWeight: FontWeight.w600)),
-                      ],
-                      const SizedBox(height: 20),
-                      CabagoBlockButton(
-                        label: busy ? "Creating your account…" : "Create my account",
-                        icon: Icons.how_to_reg_rounded,
-                        onPressed: busy ? null : _submit,
-                      ),
-                      const SizedBox(height: 18),
-                      // .btn-outline-full Google stub — wired when OAuth lands.
-                      Center(
-                        child: Text(
-                          "By creating an account you agree to CabaGo's friendly terms.",
-                          textAlign: TextAlign.center,
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _birthdate,
+                          label: "Birthdate",
+                          hint: "YYYY-MM-DD",
+                          icon: Icons.cake_outlined,
+                          validator: Validators.birthdate,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          "Age: ${Validators.ageFromBirthdate(_birthdate.text)} (calculated by the server)",
+                          style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5, color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 20),
+                        _SectionTitle("Where we deliver"),
+                        AuthField(
+                          controller: _street,
+                          label: "Purok / Street",
+                          hint: "12 Rizal Street",
+                          icon: Icons.home_outlined,
+                          validator: Validators.street,
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _barangay,
+                          label: "Barangay",
+                          hint: "Poblacion 2",
+                          icon: Icons.place_outlined,
+                          validator: (v) =>
+                              Validators.titleCasePart(v, "Barangay",
+                                  allowDigits: true),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: AuthField(
+                                controller: _city,
+                                label: "Municipality / City",
+                                hint: "Cabadbaran City",
+                                icon: Icons.location_city_outlined,
+                                validator: (v) =>
+                                    Validators.titleCasePart(v, "Municipality / City"),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: AuthField(
+                                controller: _province,
+                                label: "Province",
+                                hint: "Agusan Del Norte",
+                                icon: Icons.map_outlined,
+                                validator: (v) =>
+                                    Validators.titleCasePart(v, "Province"),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: AuthField(
+                                controller: _country,
+                                label: "Country",
+                                hint: "Philippines",
+                                icon: Icons.public_outlined,
+                                validator: (v) =>
+                                    Validators.titleCasePart(v, "Country"),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: AuthField(
+                                controller: _zip,
+                                label: "ZIP Code",
+                                hint: "8609",
+                                icon: Icons.markunread_mailbox_outlined,
+                                validator: Validators.zip,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        _SectionTitle("Your sign-in details"),
+                        AuthField(
+                          controller: _email,
+                          label: "Email",
+                          hint: "you@cabago.ph",
+                          icon: Icons.alternate_email_rounded,
+                          validator: Validators.email,
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _username,
+                          label: "Username",
+                          hint: "6 to 20 characters, letters and digits",
+                          icon: Icons.person_pin_outlined,
+                          validator: Validators.username,
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _password,
+                          label: "Password",
+                          hint: "At least 8 characters",
+                          icon: Icons.lock_outline_rounded,
+                          obscureText: _obscure,
+                          onToggleObscure: () =>
+                              setState(() => _obscure = !_obscure),
+                          validator: Validators.password,
+                        ),
+                        const SizedBox(height: 6),
+                        _PasswordMeter(controller: _password),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _confirm,
+                          label: "Re-enter Password",
+                          hint: "Type it again",
+                          icon: Icons.check_circle_outline_rounded,
+                          validator: (v) =>
+                              Validators.confirmPassword(v, _password.text),
+                        ),
+                        const SizedBox(height: 20),
+                        _SectionTitle("Food delivery details"),
+                        AuthField(
+                          controller: _phone,
+                          label: "Contact Number",
+                          hint: "0917 123 4567",
+                          icon: Icons.phone_outlined,
+                          validator: (v) =>
+                              Validators.phone(v, required: true),
+                        ),
+                        const SizedBox(height: 14),
+                        _DropdownField(
+                          label: "Cuisine Preference",
+                          value: _cuisine,
+                          hint: "Optional",
+                          options: const [
+                            "Filipino",
+                            "Ilocano",
+                            "Bisaya",
+                            "Pampanga-style",
+                            "None",
+                          ],
+                          onChanged: (v) => setState(() => _cuisine = v),
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _allergies,
+                          label: "Allergies / Restrictions",
+                          hint: "peanuts, seafood",
+                          icon: Icons.health_and_safety_outlined,
+                          optionalLabel: "optional",
+                          validator: Validators.allergies,
+                        ),
+                        const SizedBox(height: 14),
+                        AuthField(
+                          controller: _landmark,
+                          label: "Delivery Landmark",
+                          hint: "near 7-Eleven",
+                          icon: Icons.place_outlined,
+                          optionalLabel: "optional",
+                          validator: Validators.landmark,
+                        ),
+                        const SizedBox(height: 20),
+                        _SectionTitle("Security questions"),
+                        Text(
+                          "You will answer these if you ever forget your password.",
                           style: GoogleFonts.plusJakartaSans(
                               fontSize: 12, color: AppColors.muted),
                         ),
-                      ),
-                      const SizedBox(height: 22),
-                      Center(
-                        child: GestureDetector(
-                          onTap: () => context.go("/login"),
-                          child: Text.rich(
-                            TextSpan(children: [
-                              const TextSpan(
-                                  text: "Already have an account? "),
-                              TextSpan(
-                                  text: "Log in",
-                                  style: GoogleFonts.plusJakartaSans(
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.brand)),
-                            ]),
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13, color: AppColors.inkSoft),
+                        const SizedBox(height: 12),
+                        for (var i = 0; i < _questions.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: AuthField(
+                              controller: i == 0
+                                  ? _answer1
+                                  : i == 1
+                                      ? _answer2
+                                      : _answer3,
+                              label: _questions[i]["question"] as String,
+                              hint: "Your answer",
+                              icon: Icons.help_outline_rounded,
+                              validator: Validators.securityAnswer,
+                            ),
                           ),
+                        const SizedBox(height: 4),
+                        // Privacy consent (RA 10173).
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.cream,
+                            borderRadius: BorderRadius.circular(AppRadius.field),
+                            border: Border.all(color: AppColors.line),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Checkbox(
+                                    value: _consent,
+                                    onChanged: (v) => setState(() {
+                                      _consent = v ?? false;
+                                      _consentError = null;
+                                    }),
+                                  ),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => setState(() {
+                                        _consent = !_consent;
+                                        _consentError = null;
+                                      }),
+                                      child: Text.rich(
+                                        TextSpan(
+                                          style: GoogleFonts.plusJakartaSans(
+                                              fontSize: 12.5,
+                                              color: AppColors.inkSoft,
+                                              height: 1.5),
+                                          children: [
+                                            const TextSpan(
+                                                text:
+                                                    "I have read the Privacy Notice and agree to the collection and processing of my personal data in accordance with the Data Privacy Act of 2012 (RA 10173). "),
+                                            WidgetSpan(
+                                              alignment:
+                                                  PlaceholderAlignment.middle,
+                                              child: GestureDetector(
+                                                onTap: () => context.go(
+                                                    "/privacy-notice"),
+                                                child: const Text(
+                                                  "Read the Privacy Notice",
+                                                  style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: AppColors.brand,
+                                                      decoration:
+                                                          TextDecoration
+                                                              .underline),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_consentError != null) ...[
+                                const SizedBox(height: 6),
+                                Text(_consentError!,
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.errorInk)),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        OtpField(
+                          controller: _otp,
+                          helper:
+                              "The code expires in 4 minutes. Check your inbox.",
+                          onCompleted: (_) => _verify(),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: CabagoButton(
+                          label: _stepTwo ? "Verify my account" : "Create account",
+                          onPressed: busy ? null : (_stepTwo ? _verify : _submit),
                         ),
                       ),
                     ],
@@ -445,20 +596,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 ),
               ),
             ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(56, 0, 56, 20),
-          child: Row(
-            children: [
-              Text("© 2026 CabaGo. Good food, good company.",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12, color: AppColors.muted)),
-              const Spacer(),
-              Text("Privacy   Terms   Need a hand?",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12, color: AppColors.muted)),
-            ],
           ),
         ),
       ],
@@ -472,6 +609,134 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       copy:
           "Join a community of food lovers. Discover local gems, save your favorites, and make every meal a good one.",
       child: panel,
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Container(
+              width: 3, height: 15, color: AppColors.brand),
+          const SizedBox(width: 8),
+          Text(text,
+              style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .4,
+                  color: AppColors.ink)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dropdown that mirrors the AuthField look (label above, box below).
+class _DropdownField extends StatelessWidget {
+  const _DropdownField({
+    required this.label,
+    required this.value,
+    required this.hint,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String label;
+  final String? value;
+  final String hint;
+  final List<String> options;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 13.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: value,
+          isExpanded: true,
+          decoration: InputDecoration(hintText: hint),
+          items: [
+            for (final option in options)
+              DropdownMenuItem(
+                value: option,
+                child: Text(option, style: const TextStyle(fontSize: 13)),
+              ),
+          ],
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
+
+/// Weak / Medium / Strong meter (handout §4.9).
+class _PasswordMeter extends StatefulWidget {
+  const _PasswordMeter({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  State<_PasswordMeter> createState() => _PasswordMeterState();
+}
+
+class _PasswordMeterState extends State<_PasswordMeter> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Validators.passwordStrength(widget.controller.text);
+    final color = label == "Strong"
+        ? AppColors.successInk
+        : label == "Medium"
+            ? AppColors.statusPreparing
+            : AppColors.muted;
+    return Row(
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: label == "Strong"
+                  ? 1
+                  : label == "Medium"
+                      ? 0.6
+                      : 0.25,
+              minHeight: 5,
+              backgroundColor: AppColors.line,
+              color: color,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(label,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+      ],
     );
   }
 }

@@ -17,7 +17,9 @@ import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 
 import "../../features/auth/auth_controller.dart";
+import "../../features/auth/screens/forgot_password_screen.dart";
 import "../../features/auth/screens/login_screen.dart";
+import "../../features/auth/screens/privacy_notice_screen.dart";
 import "../../features/auth/screens/register_screen.dart";
 import "../../features/customer/screens/checkout_screen.dart";
 import "../../features/customer/screens/dashboard_shell.dart";
@@ -117,6 +119,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: "/register",
         pageBuilder: (_, state) => fadeUpPage(const RegisterScreen(), state),
+      ),
+      GoRoute(
+        path: "/forgot-password",
+        pageBuilder: (_, state) =>
+            fadeUpPage(const ForgotPasswordScreen(), state),
+      ),
+      GoRoute(
+        path: "/privacy-notice",
+        pageBuilder: (_, state) =>
+            fadeUpPage(const PrivacyNoticeScreen(), state),
       ),
       // Persistent shell: Discover / My orders / Favorites & profile are
       // StatefulShell branches sharing one DashShell, so the nav bar stays

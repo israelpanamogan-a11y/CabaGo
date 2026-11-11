@@ -1,4 +1,4 @@
-/// Global auth state — one AsyncNotifier the router guards listen to.
+/// Global auth state - one AsyncNotifier the router guards listen to.
 library;
 
 import "package:flutter_riverpod/flutter_riverpod.dart";
@@ -15,6 +15,7 @@ class AuthState {
     this.user,
     this.busy = false,
     this.error,
+    this.fieldErrors = const {},
   });
 
   final AuthPhase phase;
@@ -22,11 +23,16 @@ class AuthState {
   final bool busy;
   final String? error;
 
+  /// Field-level messages from the server (the handout grades the exact
+  /// wording under the field it belongs to).
+  final Map<String, String> fieldErrors;
+
   AuthState copyWith({
     AuthPhase? phase,
     AppUser? user,
     bool? busy,
     String? error,
+    Map<String, String>? fieldErrors,
     bool clearError = false,
   }) =>
       AuthState(
@@ -34,6 +40,7 @@ class AuthState {
         user: user ?? this.user,
         busy: busy ?? this.busy,
         error: clearError ? null : (error ?? this.error),
+        fieldErrors: fieldErrors ?? this.fieldErrors,
       );
 }
 
@@ -46,7 +53,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     if (cached == null) return const AuthState(phase: AuthPhase.signedOut);
 
     // Validate the stored session against the server; expired + no refresh
-    // token → signed out automatically.
+    // token -> signed out automatically.
     try {
       final fresh = await _repo.me();
       return AuthState(phase: AuthPhase.signedIn, user: fresh);
@@ -62,52 +69,169 @@ class AuthController extends AsyncNotifier<AuthState> {
     }
   }
 
-  Future<void> login(String email, String password) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      try {
-        final user = await _repo.login(email, password);
-        return AuthState(phase: AuthPhase.signedIn, user: user);
-      } on ApiException catch (e) {
-        return AuthState(
-            phase: AuthPhase.signedOut, error: e.message);
-      }
-    });
-  }
-
-  Future<void> register({
-    required String fullName,
-    required String email,
+  /// Step 1 of the log-in: the password check. On success the server
+  /// emails a code and the screen moves to the OTP step.
+  Future<bool> loginWithPassword({
+    required String username,
     required String password,
-    String? phone,
-    String? address,
-    String? barangay,
+    required String captchaId,
+    required String captchaAnswer,
   }) async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       try {
-        final user = await _repo.register(
-          fullName: fullName,
-          email: email,
+        await _repo.loginStepOne(
+          username: username,
           password: password,
-          phone: phone,
-          address: address,
-          barangay: barangay,
+          captchaId: captchaId,
+          captchaAnswer: captchaAnswer,
         );
-        return AuthState(phase: AuthPhase.signedIn, user: user);
+        // Still signed out - the session waits for the OTP.
+        return const AuthState(phase: AuthPhase.signedOut);
       } on ApiException catch (e) {
-        String message = e.message;
-        final field = e.fieldErrors.keys.isNotEmpty ? e.fieldErrors.keys.first : null;
-        final firstError = e.fieldErrors[field];
-        if (firstError is List && firstError.isNotEmpty) {
-          message = "$field: ${firstError.first}";
-        } else if (firstError is String) {
-          message = firstError;
-        }
-        return AuthState(phase: AuthPhase.signedOut, error: message);
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
       }
     });
+    return state.valueOrNull?.error == null;
   }
+
+  /// Step 2 of the log-in: the emailed code creates the session.
+  Future<bool> loginWithOtp({
+    required String username,
+    required String code,
+  }) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      try {
+        final user = await _repo.loginStepTwo(username: username, code: code);
+        return AuthState(phase: AuthPhase.signedIn, user: user);
+      } on ApiException catch (e) {
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
+      }
+    });
+    return state.valueOrNull?.phase == AuthPhase.signedIn;
+  }
+
+  /// Ask for another log-in code.
+  Future<void> resendLoginCode(String username) async {
+    try {
+      await _repo.resendLoginCode(username);
+    } on ApiException catch (e) {
+      state = AsyncValue.data(
+          (state.valueOrNull ?? const AuthState(phase: AuthPhase.signedOut))
+              .copyWith(error: e.message));
+    }
+  }
+
+  /// Register - the account is created but not yet verified.
+  Future<bool> register(Map<String, dynamic> payload) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      try {
+        await _repo.register(payload);
+        return const AuthState(phase: AuthPhase.signedOut);
+      } on ApiException catch (e) {
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
+      }
+    });
+    return state.valueOrNull?.error == null;
+  }
+
+  /// Accept the registration code and sign the user in.
+  Future<bool> verifyRegistration({
+    required String username,
+    required String code,
+  }) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      try {
+        final user =
+            await _repo.verifyRegistration(username: username, code: code);
+        return AuthState(phase: AuthPhase.signedIn, user: user);
+      } on ApiException catch (e) {
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
+      }
+    });
+    return state.valueOrNull?.phase == AuthPhase.signedIn;
+  }
+
+  /// Start a password reset (security question answered).
+  Future<bool> forgotPassword({
+    required String username,
+    required int questionNumber,
+    required String answer,
+    required String confirmAnswer,
+    required String captchaId,
+    required String captchaAnswer,
+  }) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      try {
+        await _repo.forgotPassword(
+          username: username,
+          questionNumber: questionNumber,
+          answer: answer,
+          confirmAnswer: confirmAnswer,
+          captchaId: captchaId,
+          captchaAnswer: captchaAnswer,
+        );
+        return const AuthState(phase: AuthPhase.signedOut);
+      } on ApiException catch (e) {
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
+      }
+    });
+    return state.valueOrNull?.error == null;
+  }
+
+  /// Set the new password with the reset code.
+  Future<bool> changePassword({
+    required String code,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() async {
+      try {
+        await _repo.changePassword(
+          code: code,
+          password: password,
+          confirmPassword: confirmPassword,
+        );
+        return const AuthState(phase: AuthPhase.signedOut);
+      } on ApiException catch (e) {
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          error: e.message,
+          fieldErrors: _fields(e),
+        );
+      }
+    });
+    return state.valueOrNull?.error == null;
+  }
+
+  /// The three authentication questions for the registration form.
+  Future<List<Map<String, dynamic>>> securityQuestions() =>
+      _repo.securityQuestions();
 
   Future<void> logout() async {
     await _repo.logout();
@@ -129,8 +253,21 @@ class AuthController extends AsyncNotifier<AuthState> {
           state.valueOrNull?.copyWith(user: user) ??
               AuthState(phase: AuthPhase.signedIn, user: user));
     } catch (_) {
-      // Silent — profile screen shows its own error states.
+      // Silent - profile screen shows its own error states.
     }
+  }
+
+  /// Flatten the server's field errors into one message per field.
+  static Map<String, String> _fields(ApiException e) {
+    final out = <String, String>{};
+    e.fieldErrors.forEach((key, value) {
+      if (value is List && value.isNotEmpty) {
+        out[key] = value.first.toString();
+      } else if (value is String) {
+        out[key] = value;
+      }
+    });
+    return out;
   }
 }
 
