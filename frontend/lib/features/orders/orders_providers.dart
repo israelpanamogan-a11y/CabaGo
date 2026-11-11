@@ -10,19 +10,25 @@ import "../../core/network/api_endpoints.dart";
 /// Optional status filter ("pending", "delivered", … or null for all).
 final ordersFilterProvider = StateProvider<String?>((ref) => null);
 
+/// Free-text search over the customer's orders (order id or restaurant name).
+final ordersSearchProvider = StateProvider<String>((ref) => "");
+
 class OrdersList extends AsyncNotifier<Page<OrderModel>> {
   @override
   Future<Page<OrderModel>> build() {
     ref.watch(ordersFilterProvider);
+    ref.watch(ordersSearchProvider);
     return _fetch(page: 1);
   }
 
   Future<Page<OrderModel>> _fetch({required int page}) async {
     final status = ref.read(ordersFilterProvider);
+    final search = ref.read(ordersSearchProvider).trim();
     final data = await ApiClient.instance.get(ApiEndpoints.orders, query: {
       "page": page,
       "per_page": 10,
       if (status != null) "status": status,
+      if (search.isNotEmpty) "q": search,
     });
     return Page.from(data as Map<String, dynamic>, OrderModel.fromMap);
   }
