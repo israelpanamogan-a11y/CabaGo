@@ -822,6 +822,7 @@ class UserChip extends StatelessWidget {
     required this.role,
     this.roleDisplayName,
     this.accent,
+    this.onSignOut,
   });
 
   final String name;
@@ -830,6 +831,9 @@ class UserChip extends StatelessWidget {
   final String role;
   final String? roleDisplayName;
   final Color? accent;
+
+  /// When set, a sign-out glyph appears at the end of the chip.
+  final VoidCallback? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -865,6 +869,20 @@ class UserChip extends StatelessWidget {
             ],
           ),
         ),
+        if (onSignOut != null) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: "Log out",
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: onSignOut,
+                child: const Icon(Icons.logout_rounded,
+                    size: 16, color: AppColors.muted),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1074,7 +1092,7 @@ class DashShell extends StatelessWidget {
         children: [
           const BrandMark(fontSize: 18),
           const SizedBox(height: 34),
-          const Text("YOUR EVERYDAY GOOD",
+          const Text("YOUR EVERYDAY FOOD",
               style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
@@ -1107,17 +1125,17 @@ class DashShell extends StatelessWidget {
               children: [
                 const Text("🎁", style: TextStyle(fontSize: 16)),
                 const SizedBox(height: 8),
-                Text("Invite a neighbor",
+                Text("Good food. Better together.",
                     style: GoogleFonts.plusJakartaSans(
                         fontSize: 13.5, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 Text(
-                  "Gift ₱100, get ₱100 when their first order lands.",
+                  "Give ₱100, get ₱100 on their first order.",
                   style: GoogleFonts.plusJakartaSans(
                       fontSize: 12.5, color: AppColors.muted, height: 1.45),
                 ),
                 const SizedBox(height: 10),
-                Text("Catch your code →",
+                Text("Invite a friend →",
                     style: GoogleFonts.plusJakartaSans(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
@@ -1133,18 +1151,16 @@ class DashShell extends StatelessWidget {
             ),
             child: Column(
               children: [
-                if (userName != null)
-                  UserChip(name: userName!, role: userRole ?? "customer"),
-                const SizedBox(height: 10),
-                // §6.2 bell — customer sidebar (desktop shell)
+                // §6.2 bell — customer sidebar (desktop shell). The tabs with
+                // a top bar (Discover, My orders) carry their own bell there.
                 const NotificationsBell(),
-                const SizedBox(height: 6),
-                SideNavTile(
-                  icon: Icons.logout_rounded,
-                  label: "Log out",
-                  selected: false,
-                  onTap: onLogout ?? () {},
-                ),
+                const SizedBox(height: 8),
+                if (userName != null)
+                  UserChip(
+                    name: userName!,
+                    role: userRole ?? "customer",
+                    onSignOut: onLogout,
+                  ),
               ],
             ),
           ),

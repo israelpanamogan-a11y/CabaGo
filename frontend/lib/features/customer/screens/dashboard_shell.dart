@@ -76,7 +76,7 @@ class DashboardShell extends ConsumerWidget {
         "orders": DashEntry(Icons.inventory_2_outlined, "My orders",
             (_) => navigationShell),
         "profile": DashEntry(Icons.favorite_border_rounded,
-            "Favorites & profile", (_) => navigationShell),
+            "Favorites", (_) => navigationShell),
       },
       onNavigate: nav,
     );
