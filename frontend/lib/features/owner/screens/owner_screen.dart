@@ -13,7 +13,6 @@ import "../../../core/network/api_client.dart";
 import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
-import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/image_upload.dart";
 import "../../../core/utils/live_poller.dart";
@@ -230,53 +229,36 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                               child: SingleChildScrollView(
                                 padding:
                                     const EdgeInsets.fromLTRB(24, 20, 24, 40),
-                                // §3b: fast cross-fade on tab switch
-                                // (plain swap under Reduce motion).
-                                child: AnimatedSwitcher(
-                                  duration: MotionPrefs.gate(context)
-                                      ? Duration.zero
-                                      : Motion.fast,
-                                  transitionBuilder: (child, animation) =>
-                                      FadeTransition(
-                                          opacity: animation, child: child),
-                                  layoutBuilder:
-                                      (currentChild, previousChildren) =>
-                                          Stack(
-                                    alignment: Alignment.topLeft,
-                                    children: [
-                                      ...previousChildren,
-                                      if (currentChild != null) currentChild,
-                                    ],
-                                  ),
-                                  child: KeyedSubtree(
-                                    key: ValueKey("owner-tab-$_tab"),
-                                    child: _tab == "overview"
-                                        ? const _OverviewTab()
-                                        : _tab == "orders"
-                                            ? _OrdersPortal(
-                                                restaurantName:
-                                                    _restaurant?["name"] as String? ??
-                                                        "Your restaurant")
-                                            : _tab == "menu"
-                                                ? _MenuPortal(
-                                                    items: _menuItems,
-                                                    restaurantId: (_restaurant?["id"]
-                                                                as num?)
-                                                        ?.toInt() ??
-                                                    0,
-                                                    onChanged: _reload)
-                                                : _tab == "reviews"
-                                                    ? _ReviewsTab(
-                                                        restaurantName:
-                                                            _restaurant?["name"]
-                                                                    as String? ??
-                                                                "your restaurant",
-                                                      )
-                                                    : _SettingsPortal(
-                                                        restaurant:
-                                                            _restaurant ?? const {},
-                                                        onChanged: _reload),
-                                  ),
+                                // Shared tab transition: fade + slide
+                                // (instant under Reduce motion).
+                                child: TabFadeSlide(
+                                  tabKey: "owner-tab-$_tab",
+                                  child: _tab == "overview"
+                                      ? const _OverviewTab()
+                                      : _tab == "orders"
+                                          ? _OrdersPortal(
+                                              restaurantName:
+                                                  _restaurant?["name"] as String? ??
+                                                      "Your restaurant")
+                                          : _tab == "menu"
+                                              ? _MenuPortal(
+                                                  items: _menuItems,
+                                                  restaurantId: (_restaurant?["id"]
+                                                              as num?)
+                                                          ?.toInt() ??
+                                                      0,
+                                                  onChanged: _reload)
+                                              : _tab == "reviews"
+                                                  ? _ReviewsTab(
+                                                      restaurantName:
+                                                          _restaurant?["name"]
+                                                                  as String? ??
+                                                              "your restaurant",
+                                                    )
+                                                  : _SettingsPortal(
+                                                      restaurant:
+                                                          _restaurant ?? const {},
+                                                      onChanged: _reload),
                                 ),
                               ),
                             ),

@@ -12,6 +12,7 @@ from ..dependencies import require_roles
 from ..schemas import (
     AssignRiderRequest,
     BarangaySaveRequest,
+    BarangayToggleRequest,
     CategoryCreateRequest,
     CategoryUpdateRequest,
     OrderStatusRequest,
@@ -20,10 +21,12 @@ from ..schemas import (
     RestaurantUpdateRequest,
     RoleChangeRequest,
     SettingsUpdateRequest,
+    TownProfileUpdateRequest,
     create_values,
     patch_values,
 )
 from ..serializers import (
+    serialize_barangay,
     serialize_menu_item,
     serialize_order,
     serialize_promo,
@@ -32,6 +35,7 @@ from ..serializers import (
     serialize_user,
 )
 from ..services import admin_service
+from ..services import town_profile
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -384,6 +388,70 @@ def delete_barangay(
 ):
     admin_service.delete_barangay(db, barangay_id)
     return {"success": True}
+
+
+@router.patch("/barangays/{barangay_id}/coverage")
+def update_barangay_coverage(
+    barangay_id: int,
+    payload: BarangayToggleRequest,
+    admin: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    """Toggle deliverable and/or override the per-barangay fee."""
+    from ..services import audit
+
+    values = patch_values(payload)
+    if not values:
+        from ..core.exceptions import ApiError
+
+        raise ApiError(400, "Send is_deliverable and/or delivery_fee.")
+    barangay, detail = town_profile.set_barangay_coverage(
+        db, barangay_id, values
+    )
+    audit.record(
+        db,
+        actor_user_id=admin.id,
+        action="barangay.coverage_updated",
+        resource_type="barangay",
+        resource_id=barangay.id,
+        detail=detail,
+    )
+    db.commit()
+    db.refresh(barangay)
+    return {"barangay": serialize_barangay(barangay)}
+
+
+# ---- town profile ------------------------------------------------------
+
+@router.get("/town-profile")
+def get_town_profile(
+    _: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    return town_profile.get_town_profile(db)
+
+
+@router.patch("/town-profile")
+def update_town_profile(
+    payload: TownProfileUpdateRequest,
+    admin: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    """Replace the whole town profile atomically (town + delivery + hours)."""
+    from ..services import audit
+
+    profile, detail = town_profile.update_town_profile(
+        db, create_values(payload)
+    )
+    audit.record(
+        db,
+        actor_user_id=admin.id,
+        action="town_profile.updated",
+        resource_type="app_settings",
+        detail=detail,
+    )
+    db.commit()
+    return {"profile": profile}
 
 
 @router.get("/settings")

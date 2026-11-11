@@ -115,6 +115,9 @@ abstract class ApiEndpoints {
   static String adminCategory(int id) => "/admin/categories/$id";
   static const String adminBarangays = "/admin/barangays";
   static String adminBarangay(int id) => "/admin/barangays/$id";
+  static String adminBarangayCoverage(int id) =>
+      "/admin/barangays/$id/coverage";
+  static const String adminTownProfile = "/admin/town-profile";
   static const String adminSettings = "/admin/settings";
   static const String adminReviews = "/admin/reviews";
   static String adminReview(int id) => "/admin/reviews/$id";

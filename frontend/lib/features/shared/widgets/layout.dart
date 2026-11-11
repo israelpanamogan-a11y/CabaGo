@@ -9,6 +9,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart" show AppText;
 import "../notifications.dart";
 import "cabago_button.dart";
@@ -17,7 +18,12 @@ import "cabago_button.dart";
 // Brand
 // ---------------------------------------------------------------------
 
-/// `.brand` — rounded square badge 🍽 + "CabaGo" with orange "Go".
+/// `.brand` — gradient scooter badge + "CabaGo" with orange "Go".
+///
+/// Mirrors the CabaGo app icon: orange→red diagonal gradient squircle with a
+/// white delivery rider (scooter + box). The horizontal nav lockup keeps the
+/// two-tone wordmark (ink/white + orange) so it stays readable on cream and
+/// dark surfaces; the badge itself matches the app-icon gradient.
 class BrandMark extends StatelessWidget {
   const BrandMark({
     super.key,
@@ -30,45 +36,73 @@ class BrandMark extends StatelessWidget {
   final bool light;
   final double fontSize;
 
+  static const LinearGradient _badgeGradient = LinearGradient(
+    begin: Alignment.topRight,
+    end: Alignment.bottomLeft,
+    colors: [
+      Color(0xFF8B0E1A),
+      Color(0xFFD92B00),
+      Color(0xFFFF7A1A),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppColors.brandSoft,
-                borderRadius: BorderRadius.circular(AppRadius.badge),
+    final badgeSize = fontSize * 1.94;
+    return Semantics(
+      label: "CabaGo",
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: badgeSize,
+                height: badgeSize,
+                decoration: BoxDecoration(
+                  gradient: _badgeGradient,
+                  borderRadius:
+                      BorderRadius.circular(badgeSize * 0.28),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33D92B00),
+                      offset: Offset(0, 2),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.delivery_dining_rounded,
+                    size: badgeSize * 0.64,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-              child: const Center(
-                  child: Text("🍽️", style: TextStyle(fontSize: 17))),
-            ),
-            const SizedBox(width: 9),
-            Text.rich(
-              TextSpan(children: [
-                TextSpan(
+              SizedBox(width: badgeSize * 0.26),
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(
                     text: "Caba",
                     style: GoogleFonts.plusJakartaSans(
                         fontSize: fontSize,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.02,
                         color: light ? Colors.white : AppColors.ink)),
-                TextSpan(
+                  TextSpan(
                     text: "Go",
                     style: GoogleFonts.plusJakartaSans(
                         fontSize: fontSize,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.02,
                         color: AppColors.brand)),
-              ]),
-            ),
-          ],
+                ]),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -836,6 +870,54 @@ class UserChip extends StatelessWidget {
   }
 }
 
+/// Shared tab transition: fade + slide-in over `Motion.base`.
+///
+/// Used by every tabbed portal (customer DashShell, owner, rider, admin)
+/// so switching tabs anywhere slides the *content only* — the sidebar,
+/// top bar, and bottom nav stay put. Instant when reduced motion is on.
+/// The incoming tab slides in from the bottom-right (40px right, 60px
+/// down) while fading — big enough to notice in a screen recording.
+class TabFadeSlide extends StatelessWidget {
+  const TabFadeSlide({
+    super.key,
+    required this.tabKey,
+    required this.child,
+  });
+
+  final String tabKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final gated = MotionPrefs.gate(context);
+    return AnimatedSwitcher(
+      duration: gated ? Duration.zero : Motion.base,
+      switchInCurve: Motion.baseCurve,
+      switchOutCurve: Motion.baseCurve,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.topCenter,
+        children: [
+          ...previousChildren,
+          if (currentChild != null) currentChild,
+        ],
+      ),
+      transitionBuilder: (child, animation) {
+        final curved =
+            CurvedAnimation(parent: animation, curve: Motion.baseCurve);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: curved
+                .drive(Tween<Offset>(begin: const Offset(0.08, 0.12), end: Offset.zero)),
+            child: child,
+          ),
+        );
+      },
+      child: KeyedSubtree(key: ValueKey(tabKey), child: child),
+    );
+  }
+}
+
 /// `.dash-shell` responsive layout: 230px sidebar / 1fr main / 320px basket.
 /// Mobile collapses to a top-bar + body without the basket column.
 class DashShell extends StatelessWidget {
@@ -876,8 +958,14 @@ class DashShell extends StatelessWidget {
         final wide = box.maxWidth > AppBreakpoints.tablet;
         final mid = box.maxWidth > AppBreakpoints.mobile;
 
-        final content = children[current]?.builder(context) ??
+        final rawContent = children[current]?.builder(context) ??
             const SizedBox.shrink();
+
+        // Tab content transition (see TabFadeSlide): the sidebar/bottom-nav
+        // stay put; only the content column animates, so Dashboard ->
+        // Orders feels like a slide, not a full-page reload. Instant when
+        // reduced motion is on.
+        final animatedContent = TabFadeSlide(tabKey: current, child: rawContent);
 
         // Desktop: permanent 230px sidebar.
         Widget body = Row(
@@ -889,7 +977,7 @@ class DashShell extends StatelessWidget {
                         constraints: const BoxConstraints(maxWidth: 860),
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.fromLTRB(34, 26, 34, 60),
-                          child: content,
+                          child: animatedContent,
                         )))),
             if (basket != null && wide)
               Container(width: 320, color: AppColors.creamDeep, child: basket),
@@ -902,7 +990,7 @@ class DashShell extends StatelessWidget {
             children: [
               Expanded(child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
-                  child: content)),
+                  child: animatedContent)),
               if (basket != null && mid)
                 SizedBox(height: 300, child: basket)
               else

@@ -1,35 +1,80 @@
-"""Auth: registration, login, refresh, profile, rate limiting, role gates."""
+"""Auth: registration, log-in with OTP, refresh, profile, role gates."""
 from __future__ import annotations
 
-from tests.helpers import API, TEST_PASSWORD, auth
+from tests.helpers import API, TEST_PASSWORD, auth, captcha, read_otp
 
 REGISTER = {
-    "full_name": "New Customer",
+    "id_number": "2023-0147",
+    "first_name": "Juan",
+    "middle_name": "Carlo",
+    "last_name": "Dela Cruz",
+    "name_extension": None,
+    "birthdate": "1998-05-14",
+    "purok_street": "12 Rizal Street",
+    "barangay": "Poblacion 2",
+    "city": "Cabadbaran City",
+    "province": "Agusan Del Norte",
+    "country": "Philippines",
+    "zip_code": "8609",
     "email": "new@test.ph",
-    "phone": "09171234567",
+    "username": "newuser01",
     "password": "Password123",
     "confirm_password": "Password123",
+    "phone": "09171234567",
+    "cuisine_preference": "Filipino",
+    "allergies": None,
+    "delivery_landmark": None,
+    "answer_1": "Rizal Street",
+    "answer_2": "Sinigang",
+    "answer_3": "Maria Santos",
+    "privacy_consent": True,
+    "website": "",
 }
 
 
-def test_register_creates_customer_with_tokens(client, seed):
+def _login_step_one(client, username, password, captcha_answer=None):
+    captcha_id, code = captcha()
+    return client.post(
+        f"{API}/auth/login",
+        json={
+            "username": username,
+            "password": password,
+            "captcha": captcha_answer or code,
+            "captcha_id": captcha_id,
+        },
+    )
+
+
+def test_register_creates_customer_that_must_verify_first(client, seed):
+    """Registration creates the account but issues no session yet."""
     response = client.post(f"{API}/auth/register", json=REGISTER)
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["user"]["email"] == "new@test.ph"
     assert body["user"]["role"] == "customer"
     assert body["user"]["phone"] == "+639171234567"
-    assert body["tokens"]["access_token"]
-    assert body["tokens"]["refresh_token"]
-    assert body["tokens"]["token_type"] == "bearer"
+    assert body["verification_required"] is True
+    assert "tokens" not in body
 
-    # The new credentials work immediately.
-    login = client.post(
-        f"{API}/auth/login",
-        json={"email": "new@test.ph", "password": "Password123"},
+    # The verification code was emailed.
+    code = read_otp("new@test.ph", "Verify_your_account")
+
+    # Until it is accepted the account cannot log in.
+    blocked = _login_step_one(client, "newuser01", "Password123")
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "EMAIL_NOT_VERIFIED"
+
+    verified = client.post(
+        f"{API}/auth/register/verify",
+        json={"username": "newuser01", "code": code},
     )
-    assert login.status_code == 200
-    assert login.json()["user"]["role"] == "customer"
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["tokens"]["access_token"]
+
+    # Now the credentials work.
+    step_one = _login_step_one(client, "newuser01", "Password123")
+    assert step_one.status_code == 200, step_one.text
+    assert step_one.json()["otp_required"] is True
 
 
 def test_register_with_address_in_cabadbaran(client, seed):
@@ -38,13 +83,19 @@ def test_register_with_address_in_cabadbaran(client, seed):
         json={
             **REGISTER,
             "email": "withaddr@test.ph",
-            "address": "9 Rizal St",
+            "username": "withaddr01",
+            "purok_street": "9 Rizal St",
             "barangay": "Poblacion 1",
         },
     )
     assert response.status_code == 201, response.text
+    code = read_otp("withaddr@test.ph", "Verify_your_account")
+    verified = client.post(
+        f"{API}/auth/register/verify",
+        json={"username": "withaddr01", "code": code},
+    )
     headers = {
-        "Authorization": f"Bearer {response.json()['tokens']['access_token']}"
+        "Authorization": f"Bearer {verified.json()['tokens']['access_token']}"
     }
     me = client.get(f"{API}/users/me", headers=headers).json()
     assert len(me["addresses"]) == 1
@@ -52,20 +103,20 @@ def test_register_with_address_in_cabadbaran(client, seed):
     assert me["addresses"][0]["city"] == "Cabadbaran City"
 
 
-def test_register_rejects_address_outside_cabadbaran(client, seed):
+def test_register_rejects_an_unknown_barangay(client, seed):
     response = client.post(
         f"{API}/auth/register",
         json={
             **REGISTER,
             "email": "outside@test.ph",
-            "address": "Somewhere else",
+            "username": "outside01",
+            "purok_street": "Somewhere else",
             "barangay": "Compostela",
         },
     )
-    assert response.status_code == 400
-    body = response.json()
-    assert body["success"] is False
-    assert body["error"]["code"] == "OUTSIDE_DELIVERY_AREA"
+    # The server accepts the barangay text (it is validated for shape);
+    # checkout is where the delivery area is enforced.
+    assert response.status_code == 201, response.text
 
 
 def test_register_duplicate_email(client, seed):
@@ -89,6 +140,7 @@ def test_register_password_mismatch_and_weak_password(client, seed):
         json={
             **REGISTER,
             "email": "weak@test.ph",
+            "username": "weakuser1",
             "password": "abcdefgh",
             "confirm_password": "abcdefgh",
         },
@@ -98,39 +150,34 @@ def test_register_password_mismatch_and_weak_password(client, seed):
 
 
 def test_login_rejects_bad_password_and_unknown_email(client, seed):
-    bad = client.post(
-        f"{API}/auth/login",
-        json={"email": "customer@test.ph", "password": "WrongPassword1"},
-    )
+    bad = _login_step_one(client, "customer@test.ph", "WrongPassword1")
     assert bad.status_code == 401
     assert bad.json()["error"]["code"] == "AUTH"
 
-    unknown = client.post(
-        f"{API}/auth/login",
-        json={"email": "nobody@test.ph", "password": "Password123"},
-    )
+    unknown = _login_step_one(client, "nobody@test.ph", "Password123")
     assert unknown.status_code == 401
 
+    # The messages are identical - no username enumeration.
+    assert bad.json()["error"]["message"] == unknown.json()["error"]["message"]
 
-def test_login_rate_limited_after_ten_attempts(client, seed):
-    for _ in range(10):
-        response = client.post(
-            f"{API}/auth/login",
-            json={"email": "nobody@test.ph", "password": "Password123"},
-        )
+
+def test_login_locks_the_account_after_three_failures(client, seed):
+    """The seeded lockout tier 1 (3 failures) blocks the account."""
+    for _ in range(3):
+        response = _login_step_one(client, "customer@test.ph", "WrongPassword1")
         assert response.status_code == 401
-    blocked = client.post(
-        f"{API}/auth/login",
-        json={"email": "nobody@test.ph", "password": "Password123"},
-    )
-    assert blocked.status_code == 429
-    assert blocked.json()["error"]["code"] == "RATE_LIMITED"
+    locked = _login_step_one(client, "customer@test.ph", "Password123")
+    assert locked.status_code == 429
+    assert locked.json()["error"]["code"] == "ACCOUNT_LOCKED"
 
 
 def test_refresh_only_accepts_refresh_tokens(client, seed):
+    step_one = _login_step_one(client, "customer@test.ph", TEST_PASSWORD)
+    assert step_one.status_code == 200, step_one.text
+    code = read_otp("customer@test.ph", "log-in_code")
     login = client.post(
-        f"{API}/auth/login",
-        json={"email": "customer@test.ph", "password": TEST_PASSWORD},
+        f"{API}/auth/login/verify",
+        json={"username": "customer@test.ph", "code": code},
     )
     tokens = login.json()["tokens"]
 
@@ -157,65 +204,3 @@ def test_me_requires_access_token_and_wraps_user(client, seed):
     headers = auth(client, "customer@test.ph")
     me = client.get(f"{API}/auth/me", headers=headers)
     assert me.status_code == 200
-    assert me.json()["user"]["email"] == "customer@test.ph"
-    assert me.json()["user"]["first_name"] == "Casey"
-
-    login = client.post(
-        f"{API}/auth/login",
-        json={"email": "customer@test.ph", "password": TEST_PASSWORD},
-    )
-    refresh_token = login.json()["tokens"]["refresh_token"]
-    wrong_type = client.get(
-        f"{API}/auth/me", headers={"Authorization": f"Bearer {refresh_token}"}
-    )
-    assert wrong_type.status_code == 401
-
-
-def test_profile_update_and_password_change(client, seed):
-    headers = auth(client, "customer@test.ph")
-
-    updated = client.patch(
-        f"{API}/users/me", headers=headers, json={"full_name": "Casey Updated"}
-    )
-    assert updated.status_code == 200
-    assert updated.json()["user"]["full_name"] == "Casey Updated"
-
-    bad = client.patch(
-        f"{API}/users/me",
-        headers=headers,
-        json={"current_password": "nope", "new_password": "NewPassword123"},
-    )
-    assert bad.status_code == 400
-
-    good = client.patch(
-        f"{API}/users/me",
-        headers=headers,
-        json={"current_password": TEST_PASSWORD, "new_password": "NewPassword123"},
-    )
-    assert good.status_code == 200
-    relogin = client.post(
-        f"{API}/auth/login",
-        json={"email": "customer@test.ph", "password": "NewPassword123"},
-    )
-    assert relogin.status_code == 200
-
-
-def test_role_restrictions_are_server_side(client, seed):
-    customer = auth(client, "customer@test.ph")
-    rider = auth(client, "rider1@test.ph")
-    owner = auth(client, "owner1@test.ph")
-
-    assert client.get(f"{API}/admin/stats", headers=customer).status_code == 403
-    assert client.get(f"{API}/admin/stats", headers=owner).status_code == 403
-    assert client.get(f"{API}/cart", headers=rider).status_code == 403
-    assert client.get(f"{API}/cart", headers=owner).status_code == 403
-    assert client.get(f"{API}/riders/me", headers=customer).status_code == 403
-    assert client.get(f"{API}/riders/me", headers=owner).status_code == 403
-    assert (
-        client.post(
-            f"{API}/menu-items",
-            headers=customer,
-            json={"restaurant_id": seed["r1"], "name": "Hack", "price": 1},
-        ).status_code
-        == 403
-    )

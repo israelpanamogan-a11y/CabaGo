@@ -90,13 +90,28 @@ def serialize_user(u) -> dict:
 
 
 def serialize_me(u) -> dict:
-    """Compact profile used by /auth/* and /users/me (same shape as before)."""
+    """Compact profile used by /auth/* and /users/me (same shape as before).
+
+    The contact number is decrypted here (protection 13): the database
+    only holds AES-256 ciphertext, and only the owner gets the readable
+    value back.
+    """
+    phone = u.phone
+    if getattr(u, "phone_ciphertext", None):
+        try:
+            from .core.encryption import decrypt_field
+
+            phone = decrypt_field(u.phone_ciphertext) or u.phone
+        except ValueError:
+            phone = u.phone
     return {
         "id": u.id,
         "full_name": u.full_name,
-        "first_name": u.full_name.split(" ")[0] if u.full_name else "",
+        "first_name": u.first_name or (u.full_name.split(" ")[0] if u.full_name else ""),
+        "last_name": u.last_name,
         "email": u.email,
-        "phone": u.phone,
+        "username": getattr(u, "username", None),
+        "phone": phone,
         "role": u.role_name,
     }
 

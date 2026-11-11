@@ -1,18 +1,74 @@
 """Shared helpers for API tests."""
 from __future__ import annotations
 
+import re
+import shutil
 import uuid
+from pathlib import Path
 
 TEST_PASSWORD = "Password123"
 API = "/api/v1"
 
+#: Where the email service drops messages when no SMTP server is
+#: configured. The tests read the OTP from here - exactly like a user
+#: reads it from their inbox.
+OUTBOX = Path(__file__).resolve().parents[1] / "outbox"
+
+
+def captcha() -> tuple[str, str]:
+    """A CAPTCHA id + answer.
+
+    The answer never leaves the server, so the test asks the same
+    in-process store the API uses.
+    """
+    from api.services.captcha_service import captcha_store
+
+    captcha_id, code, _png = captcha_store.issue()
+    return captcha_id, code
+
+
+def read_otp(email: str, subject_contains: str) -> str:
+    """The 6-digit code from the most recent email to ``email``."""
+    safe = "".join(ch for ch in email if ch.isalnum() or ch in "._-")
+    candidates = sorted(
+        OUTBOX.glob(f"{safe}__*{subject_contains}*.txt"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    assert candidates, f"no email for {email} matching {subject_contains}"
+    text = candidates[0].read_text(encoding="utf-8")
+    match = re.search(r"\b(\d{6})\b", text)
+    assert match, f"no 6-digit code in {candidates[0]}"
+    return match.group(1)
+
 
 def auth(client, email: str, password: str = TEST_PASSWORD) -> dict[str, str]:
+    """Sign in the way a real user does: password, then the emailed OTP."""
+    captcha_id, code = captcha()
     response = client.post(
-        f"{API}/auth/login", json={"email": email, "password": password}
+        f"{API}/auth/login",
+        json={
+            "username": email,
+            "password": password,
+            "captcha": code,
+            "captcha_id": captcha_id,
+        },
     )
     assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['tokens']['access_token']}"}
+    otp = read_otp(email, "log-in_code")
+    verified = client.post(
+        f"{API}/auth/login/verify", json={"username": email, "code": otp}
+    )
+    assert verified.status_code == 200, verified.text
+    return {
+        "Authorization": f"Bearer {verified.json()['tokens']['access_token']}"
+    }
+
+
+def clean_outbox() -> None:
+    """Remove the emails a test produced so the next one starts clean."""
+    if OUTBOX.exists():
+        shutil.rmtree(OUTBOX, ignore_errors=True)
 
 
 def make_address(

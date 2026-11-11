@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from .core.config import get_settings
 from .core.exceptions import register_exception_handlers
 from .core.logging import configure_logging, register_logging_middleware
+from .core.security_headers import SecurityHeadersMiddleware
 from .routers import api_router
 from .services import maintenance
 
@@ -68,6 +69,8 @@ def create_app() -> FastAPI:
 
     register_logging_middleware(app)
     register_exception_handlers(app)
+    # Protection 12: hardening headers on every response.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     app.include_router(api_router, prefix=settings.api_prefix)
 

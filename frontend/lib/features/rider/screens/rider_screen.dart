@@ -468,60 +468,68 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                               ),
                           ],
                         ),
+
                         const SizedBox(height: 18),
-                        if (_tab == "available")
-                          if (!_isAvailable)
-                            const EmptyView(
-                              icon: Icons.snooze_rounded,
-                              title: "You're offline",
-                              message:
-                                  "Switch back online to see and claim pickups.",
-                              compact: true,
-                            )
-                          else if (_available.isEmpty)
-                            const EmptyView(
-                              icon: Icons.moped_rounded,
-                              title: "No pickups waiting",
-                              message:
-                                  "The moment an order hits 'ready for pickup' it lands here.",
-                              compact: true,
-                            )
-                          else
-                            ..._available.map((order) => _RiderOrderCard(
-                                  order: order,
-                                  actionLabel: "Claim this pickup",
-                                  actionColor: AppColors.brand,
-                                  enabled: _isAvailable,
-                                  onAction: () => _claim(order),
-                                ))
-                        else if (_deliveries.isEmpty)
-                          const EmptyView(
-                            icon: Icons.inventory_rounded,
-                            title: "Nothing claimed yet",
-                            message:
-                                "Claim a pickup from the other tab and it moves here.",
-                            compact: true,
-                          )
-                        else
-                          ..._deliveries.map((order) {
-                            final status = order.deliveryStatus ?? "assigned";
-                            return _RiderOrderCard(
-                              order: order,
-                              actionLabel: status == "picked_up"
-                                  ? "Mark delivered"
-                                  : "Mark picked up",
-                              actionColor:
-                                  status == "picked_up"
-                                      ? AppColors.successInk
-                                      : AppColors.brand,
-                              enabled: true,
-                              onAction: () => _updateDelivery(
-                                  order.deliveryId ?? 0,
-                                  status == "picked_up"
-                                      ? "delivered"
-                                      : "picked_up"),
-                            );
-                          }),
+                        TabFadeSlide(
+                          tabKey: _tab,
+                          child: Column(
+                            children: [
+                              if (_tab == "available")
+                                if (!_isAvailable)
+                                  const EmptyView(
+                                    icon: Icons.snooze_rounded,
+                                    title: "You're offline",
+                                    message:
+                                        "Switch back online to see and claim pickups.",
+                                    compact: true,
+                                  )
+                                else if (_available.isEmpty)
+                                  const EmptyView(
+                                    icon: Icons.moped_rounded,
+                                    title: "No pickups waiting",
+                                    message:
+                                        "The moment an order hits 'ready for pickup' it lands here.",
+                                    compact: true,
+                                  )
+                                else
+                                  ..._available.map((order) => _RiderOrderCard(
+                                        order: order,
+                                        actionLabel: "Claim this pickup",
+                                        actionColor: AppColors.brand,
+                                        enabled: _isAvailable,
+                                        onAction: () => _claim(order),
+                                      ))
+                              else if (_deliveries.isEmpty)
+                                const EmptyView(
+                                  icon: Icons.inventory_rounded,
+                                  title: "Nothing claimed yet",
+                                  message:
+                                      "Claim a pickup from the other tab and it moves here.",
+                                  compact: true,
+                                )
+                              else
+                                ..._deliveries.map((order) {
+                                  final status = order.deliveryStatus ?? "assigned";
+                                  return _RiderOrderCard(
+                                    order: order,
+                                    actionLabel: status == "picked_up"
+                                        ? "Mark delivered"
+                                        : "Mark picked up",
+                                    actionColor:
+                                        status == "picked_up"
+                                            ? AppColors.successInk
+                                            : AppColors.brand,
+                                    enabled: true,
+                                    onAction: () => _updateDelivery(
+                                        order.deliveryId ?? 0,
+                                        status == "picked_up"
+                                            ? "delivered"
+                                            : "picked_up"),
+                                  );
+                                }),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),

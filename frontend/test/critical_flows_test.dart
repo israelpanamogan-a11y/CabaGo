@@ -331,6 +331,12 @@ void main() {
     // Choosing an address enables Place order.
     await tester.tap(find.textContaining("Home").first);
     await tester.pumpAndSettle();
+    // Drain the shell-kept branches' provider dispose timers before the
+    // framework tears down (StatefulShell keeps Discover alive under
+    // Checkout, so its auto-dispose timers would otherwise land after
+    // the final pumpAndSettle).
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   // ------------------------------------------------------------------

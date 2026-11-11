@@ -48,11 +48,43 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    #: Masked display hint only (e.g. "+63•••••1234"). The real contact
+    #: number lives in ``phone_ciphertext`` (AES-256, protection 13).
     phone: Mapped[str | None] = mapped_column(String(20))
+    phone_ciphertext: Mapped[str | None] = mapped_column(Text)
+    phone_index: Mapped[str | None] = mapped_column(String(64), index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), nullable=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
+
+    # --- IT 107 registration fields (handout §4) ----------------------
+    #: Primary key of the registration form: xxxx-xxxx (handout §4.4).
+    id_number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    #: Login name, 6-20 characters (seeded), unique.
+    username: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
+    first_name: Mapped[str | None] = mapped_column(String(24))
+    middle_name: Mapped[str | None] = mapped_column(String(24))
+    last_name: Mapped[str | None] = mapped_column(String(24))
+    name_extension: Mapped[str | None] = mapped_column(String(8))
+    birthdate: Mapped[datetime | None] = mapped_column()
+    #: Always recalculated server-side from ``birthdate`` (handout §4.6).
+    age: Mapped[int | None] = mapped_column(SmallInteger)
+    # --- address, six fields (handout §4.7) --------------------------
+    purok_street: Mapped[str | None] = mapped_column(String(50))
+    address_barangay: Mapped[str | None] = mapped_column(String(50))
+    address_city: Mapped[str | None] = mapped_column(String(50))
+    address_province: Mapped[str | None] = mapped_column(String(50))
+    address_country: Mapped[str | None] = mapped_column(String(50))
+    zip_code: Mapped[str | None] = mapped_column(String(4))
+    # --- system fields for this system (handout §4.2) ----------------
+    cuisine_preference: Mapped[str | None] = mapped_column(String(30))
+    allergies: Mapped[str | None] = mapped_column(String(100))
+    delivery_landmark: Mapped[str | None] = mapped_column(String(100))
+    #: Date/time the RA 10173 privacy consent was ticked (handout §4.3).
+    privacy_consent_at: Mapped[datetime | None] = mapped_column()
+    #: Set once the registration OTP has been accepted (handout §6.1).
+    email_verified_at: Mapped[datetime | None] = mapped_column()
 
     role: Mapped[Role] = relationship(back_populates="users")
     addresses: Mapped[list["Address"]] = relationship(
@@ -452,3 +484,151 @@ class Notification(Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow, index=True)
+
+
+# =====================================================================
+# IT 107 security layer (handout §5-§14)
+#
+# * activity_log        - append-only security trail (§13.4 event types)
+# * otp_codes           - one-time passwords for register / login / reset (§6)
+# * login_attempts      - consecutive failures per account (§8.3)
+# * security_answers    - the three authentication questions, hashed (§5)
+# * password_history    - last 3 password hashes (§11)
+# * ip_blocks           - blocked IPs (§12 protection 5)
+# * security_flags      - findings written by scripts/monitor.py (§14)
+# =====================================================================
+
+
+class ActivityLog(Base):
+    """Append-only security event log (handout §13.4).
+
+    ``username_typed`` is whatever the attacker typed - never trusted, and
+    always escaped before it is displayed on the monitoring dashboard.
+    """
+
+    __tablename__ = "activity_log"
+    __table_args__ = (
+        Index("ix_activity_log_type_created", "event_type", "created_at"),
+        Index("ix_activity_log_ip_created", "ip_address", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    username_typed: Mapped[str | None] = mapped_column(String(120), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), index=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    details: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow, index=True)
+
+
+class OtpCode(Base):
+    """A 6-digit one-time password (handout §6).
+
+    The code itself is stored hashed - like a password - because it is a
+    single-use secret. ``purpose`` keeps register / login / reset apart so
+    one code can never unlock another flow.
+    """
+
+    __tablename__ = "otp_codes"
+    __table_args__ = (
+        Index("ix_otp_codes_purpose_target", "purpose", "target"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    #: username (register/login) or email (reset) the code was issued for
+    target: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(nullable=False, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    used_at: Mapped[datetime | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow, index=True)
+
+
+class LoginAttempt(Base):
+    """Consecutive failed log-ins for one account (handout §8.3).
+
+    A successful log-in resets the row, so the counter always means
+    "failures in a row".
+    """
+
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column()
+    last_ip: Mapped[str | None] = mapped_column(String(45))
+    updated_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
+
+
+class SecurityAnswer(Base):
+    """The three authentication questions, answered at registration (§5).
+
+    Answers are hashed (lowercased first) exactly like passwords, so a
+    database dump does not reveal them.
+    """
+
+    __tablename__ = "security_answers"
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_number", name="uq_answer_user_question"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False, index=True
+    )
+    question_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    answer_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
+
+
+class PasswordHistory(Base):
+    """The last 3 password hashes, so they cannot be reused (§11)."""
+
+    __tablename__ = "password_history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False, index=True
+    )
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow, index=True)
+
+
+class IpBlock(Base):
+    """An IP blocked after too many failures (handout §12, protection 5)."""
+
+    __tablename__ = "ip_blocks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ip_address: Mapped[str] = mapped_column(String(45), nullable=False, unique=True)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    blocked_until: Mapped[datetime] = mapped_column(nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
+
+
+class SecurityFlag(Base):
+    """A finding written by scripts/monitor.py (handout §14).
+
+    One row per pattern + target per day - the script never writes a
+    duplicate.
+    """
+
+    __tablename__ = "security_flags"
+    __table_args__ = (
+        UniqueConstraint(
+            "pattern", "target", "flag_date", name="uq_flag_pattern_target_day"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pattern: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(String(10), nullable=False, default="MED")
+    target: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    summary: Mapped[str | None] = mapped_column(String(255))
+    details: Mapped[str | None] = mapped_column(String(500))
+    flag_date: Mapped[datetime] = mapped_column(nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)

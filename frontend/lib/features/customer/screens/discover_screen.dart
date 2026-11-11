@@ -15,7 +15,6 @@ import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
 import "../../../features/cart/cart_providers.dart";
-import "../../../features/cart/widgets/basket_panel.dart";
 import "../../../features/discover/catalog_providers.dart";
 import "../../../features/orders/orders_providers.dart";
 import "../../../features/profile/address_providers.dart";
@@ -42,38 +41,9 @@ class DiscoverScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
-
-    void nav(String key) {
-      switch (key) {
-        case "orders":
-          context.go("/dashboard/orders");
-        case "profile":
-          context.go("/dashboard/profile");
-        default:
-          ref.invalidate(restaurantsProvider);
-          ref.invalidate(featuredRestaurantsProvider);
-      }
-    }
-
-    return DashShell(
-      current: "discover",
-      userName: user?.fullName,
-      userRole: user == null ? null : "Very good taste.",
-      onLogout: () async => ref.read(authControllerProvider.notifier).logout(),
-      basket: const BasketPanel(),
-      basketCount: ref.watch(cartProvider).valueOrNull?.itemCount,
-      onBasketTap: () => context.go("/dashboard/checkout"),
-      children: {
-        "discover": DashEntry(Icons.explore_rounded, "Discover",
-            (context) => const _DiscoverBody()),
-        "orders": DashEntry(Icons.inventory_2_outlined, "My orders",
-            (context) => const SizedBox.shrink()),
-        "profile": DashEntry(Icons.favorite_border_rounded, "Favorites & profile",
-            (context) => const SizedBox.shrink()),
-      },
-      onNavigate: nav,
-    );
+    // Shell chrome (nav bar + basket) lives in DashboardShell; this is
+    // just the Discover branch body.
+    return const _DiscoverBody();
   }
 }
 

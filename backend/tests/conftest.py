@@ -17,7 +17,7 @@ from sqlalchemy.pool import StaticPool
 
 from api.core.rate_limit import login_limiter
 from api.core.security import hash_password
-from api.db.base import Base
+from api.db.base import Base, utcnow
 from api.db.models import (
     AppSetting,
     Barangay,
@@ -63,6 +63,12 @@ def _clean_db():
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
     login_limiter.reset()
+    from api.services.captcha_service import captcha_store
+
+    captcha_store.reset()
+    from tests.helpers import clean_outbox
+
+    clean_outbox()
     yield
 
 
@@ -102,9 +108,18 @@ def seed(db):
     db.flush()
 
     def user(name: str, email: str, role: str) -> User:
+        # The log-in flow needs a verified email, a username and the
+        # seeded security answers, so the fixture builds a complete
+        # account - just like a real registration would.
+        local = email.split("@")[0].replace(".", "").replace("-", "")
         return User(
             full_name=name,
+            first_name=name.split(" ")[0],
+            last_name=name.split(" ")[-1],
             email=email,
+            username=(local + "01")[:20],
+            email_verified_at=utcnow(),
+            privacy_consent_at=utcnow(),
             phone=None,
             password_hash=PASSWORD_HASH,
             role_id=roles[role].id,
@@ -119,6 +134,24 @@ def seed(db):
     rider2 = user("Robin Rider", "rider2@test.ph", "rider")
     admin = user("Ada Admin", "admin@test.ph", "admin")
     db.add_all([customer, customer2, owner1, owner2, rider1, rider2, admin])
+    db.flush()
+
+    # The three seeded authentication questions, answered by every test
+    # account so the recovery flow can be exercised (handout §5).
+    from api.core.seed_values import AUTH_QUESTION_NUMBERS
+    from api.db.models import PasswordHistory, SecurityAnswer
+
+    for account in (customer, customer2, owner1, owner2, rider1, rider2, admin):
+        for number, answer in zip(AUTH_QUESTION_NUMBERS, ("Rizal Street", "Sinigang", "Maria Santos")):
+            db.add(
+                SecurityAnswer(
+                    user_id=account.id,
+                    question_number=number,
+                    answer_hash=hash_password(answer.lower()),
+                )
+            )
+        # The current password is in the history, so "reuse" can be tested.
+        db.add(PasswordHistory(user_id=account.id, password_hash=account.password_hash))
     db.flush()
 
     db.add_all(

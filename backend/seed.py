@@ -17,18 +17,18 @@ from api.db.models import (
 from api.db.session import SessionLocal, engine
 
 # ---------------------------------------------------------------------
-# Cabadbaran City barangays (MOA-recognized names, minus the landlocked
-# ones we don't deliver to yet — mark those is_deliverable=False).
+# Cabadbaran City barangays (owner-confirmed 2026-11-07 - all deliverable).
 # ---------------------------------------------------------------------
 BARANGAYS = [
-    "Bay-ang", "Bayugan 1", "Bayugan 2", "Bayugan 3", "Bita-og", "Bradford",
-    "Bukid", "Cabudlan", "Cawayan", "Comagascas 1", "Comagascas 2",
-    "Comagascas 3", "Calamba", "Calib-asan", "Cubay", "Dayupayan", "Katugasan",
-    "Kauswagan", "Kubom", "Lumbocan", "Maharlika", "Palma Superior",
-    "Puting Bato", "Poblacion 1", "Poblacion 2", "Poblacion 3", "San Isidro",
-    "San Jose", "Sanghan", "Better Living", "Mabini", "Leon Dagohoy",
+    "Antonio Luna", "Bay-ang", "Bayabas", "Caasinan", "Cabinet",
+    "Calamba", "Calibunan", "Comagascas", "Concepcion", "Del Pilar",
+    "Katugasan", "Kauswagan", "La Union", "Mabini", "Mahaba",
+    "Poblacion 1", "Poblacion 2", "Poblacion 3", "Poblacion 4",
+    "Poblacion 5", "Poblacion 6", "Poblacion 7", "Poblacion 8",
+    "Poblacion 9", "Poblacion 10", "Poblacion 11", "Poblacion 12",
+    "Puting Bato", "Sanghan", "Soriano", "Tolosa",
 ]
-NO_DELIVERY = {"Bukid", "Puting Bato"}  # upland barangays (example rule)
+NO_DELIVERY = set()  # all 31 are deliverable
 
 CATEGORY_SET = [
     ("all", "🔥", 0),
@@ -137,16 +137,21 @@ PROMOS = [
 ]
 
 ACCOUNTS = [
-    # (email, password, full name, phone, role, extra)
+    # (email, password, full name, phone, role, username, extra)
     ("customer@cabago.ph", "Customer123", "Casey Grandma", "09123456789",
-     "customer", None),
+     "customer", "customer01", None),
     ("owner@cabago.ph", "Owner12345", "Amber Goodbasket", "09123456781",
-     "restaurant", {"restaurant_name": "The Good Bowl"}),
+     "restaurant", "owner01", {"restaurant_name": "The Good Bowl"}),
     ("rider@cabago.ph", "Rider12345", "Rocky Patrolla", "09123456782",
-     "rider", {"vehicle": "Motorcycle", "plate_number": "AGN-4321"}),
+     "rider", "rider01", {"vehicle": "Motorcycle", "plate_number": "AGN-4321"}),
     ("admin@cabago.ph", "Admin12345", "CabaGo Admin", "09123456780",
-     "admin", None),
+     "admin", "admin01", None),
 ]
+
+#: Demo answers for the three seeded authentication questions (handout §5).
+#: They are the same for every demo account so the recovery flow can be
+#: shown live without memorising four different sets.
+DEMO_ANSWERS = ("Rizal Street", "Sinigang", "Maria Santos")
 
 
 def seed_database(with_demo_orders: bool = False) -> None:
@@ -230,16 +235,40 @@ def _seed_definitions(db):
 
 def _seed_accounts(db):
     role_map = {r.name: r for r in db.scalars(select(Role)).all()}
+    from api.core.encryption import blind_index, encrypt_field, mask_phone
+    from api.core.seed_values import AUTH_QUESTION_NUMBERS
+    from api.db.base import utcnow
+    from api.db.models import PasswordHistory, SecurityAnswer
 
-    for email, password, full_name, phone, role_name, extra in ACCOUNTS:
+    for email, password, full_name, phone, role_name, username, extra in ACCOUNTS:
         user = db.scalar(select(User).where(User.email == email))
         if user:
+            # Keep an existing demo account usable with the new flows:
+            # it needs a seeded-length username, a verified email and the
+            # three authentication answers.
+            _backfill_security(db, user, username, phone, password)
             continue
-        user = User(full_name=full_name, email=email, phone=phone,
-                    role_id=role_map[role_name].id,
-                    password_hash=hash_password(password))
+        user = User(
+            full_name=full_name,
+            first_name=full_name.split(" ")[0],
+            last_name=full_name.split(" ")[-1],
+            email=email,
+            username=username,
+            # The real number is encrypted (protection 13); the plain
+            # column only keeps a masked hint.
+            phone=mask_phone(phone),
+            phone_ciphertext=encrypt_field(phone),
+            phone_index=blind_index(phone),
+            role_id=role_map[role_name].id,
+            password_hash=hash_password(password),
+            # Demo accounts are pre-verified so they can sign in.
+            email_verified_at=utcnow(),
+            privacy_consent_at=utcnow(),
+        )
         db.add(user)
         db.commit()
+
+        _save_demo_answers(db, user)
 
         if role_name == "customer":
             db.add(Address(
@@ -254,6 +283,54 @@ def _seed_accounts(db):
                 Restaurant.name == extra["restaurant_name"]))
             restaurant.owner_user_id = user.id
         db.commit()
+
+
+def _save_demo_answers(db, user):
+    """Give a demo account the three seeded security answers."""
+    from api.core.seed_values import AUTH_QUESTION_NUMBERS
+    from api.db.models import SecurityAnswer
+
+    existing = db.scalar(
+        select(SecurityAnswer).where(SecurityAnswer.user_id == user.id)
+    )
+    if existing:
+        return
+    for number, answer in zip(AUTH_QUESTION_NUMBERS, DEMO_ANSWERS):
+        db.add(
+            SecurityAnswer(
+                user_id=user.id,
+                question_number=number,
+                answer_hash=hash_password(answer.lower()),
+            )
+        )
+    db.commit()
+
+
+def _backfill_security(db, user, username, phone, password):
+    """Bring an existing demo account up to date with the security model."""
+    from api.core.encryption import blind_index, encrypt_field, mask_phone
+    from api.db.base import utcnow
+
+    changed = False
+    # Demo accounts get a username that satisfies the seeded rules
+    # (6-20 characters, starts with a letter).
+    if user.username != username:
+        user.username = username
+        changed = True
+    if user.email_verified_at is None:
+        user.email_verified_at = utcnow()
+        changed = True
+    if user.privacy_consent_at is None:
+        user.privacy_consent_at = utcnow()
+        changed = True
+    if not user.phone_ciphertext and phone:
+        user.phone_ciphertext = encrypt_field(phone)
+        user.phone_index = blind_index(phone)
+        user.phone = mask_phone(phone)
+        changed = True
+    if changed:
+        db.commit()
+    _save_demo_answers(db, user)
 
 
 def _seed_demo_order(db):
@@ -313,5 +390,5 @@ if __name__ == "__main__":
     print("[OK] Seeded: roles, categories, barangays, accounts, restaurants,"
           " dishes, promos.")
     print("     Demo accounts:")
-    for email, password, _, _, role, _ in ACCOUNTS:
-        print(f"     [{role:10s}] {email} / {password}")
+    for email, password, _, _, role, username, _ in ACCOUNTS:
+        print(f"     [{role:10s}] {email} / {password}  (user: {username})")

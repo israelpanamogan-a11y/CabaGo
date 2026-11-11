@@ -20,6 +20,7 @@ import "../../features/auth/auth_controller.dart";
 import "../../features/auth/screens/login_screen.dart";
 import "../../features/auth/screens/register_screen.dart";
 import "../../features/customer/screens/checkout_screen.dart";
+import "../../features/customer/screens/dashboard_shell.dart";
 import "../../features/customer/screens/discover_screen.dart";
 import "../../features/customer/screens/orders_screen.dart";
 import "../../features/customer/screens/profile_screen.dart";
@@ -117,51 +118,77 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: "/register",
         pageBuilder: (_, state) => fadeUpPage(const RegisterScreen(), state),
       ),
-      GoRoute(
-        path: "/dashboard",
-        pageBuilder: (_, state) => fadeThroughPage(const DiscoverScreen(), state),
-        routes: [
-          GoRoute(
-            // Shared-element Hero on the restaurant photo + slide-in (§3b).
-            path: "restaurant/:id",
-            pageBuilder: (_, state) => slideRightPage(
-              RestaurantScreen(
-                restaurantId: int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
+      // Persistent shell: Discover / My orders / Favorites & profile are
+      // StatefulShell branches sharing one DashShell, so the nav bar stays
+      // put and the content slides between tabs (see DashboardShell).
+      // Branch roots use NoTransitionPage — the slide comes from the
+      // shell's TabFadeSlide; nested pushes keep their own transitions.
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) => DashboardShell(
+          navigationShell: navigationShell,
+          location: state.uri.toString(),
+        ),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: "/dashboard",
+              pageBuilder: (_, state) => fadeThroughPage(
+                const DiscoverScreen(),
+                state,
               ),
-              state,
-            ),
-          ),
-          GoRoute(
-            // Slide from right (§3b): checkout is a forward push.
-            path: "checkout",
-            pageBuilder: (_, state) =>
-                slideRightPage(const CheckoutScreen(), state),
-          ),
-          GoRoute(
-            path: "orders",
-            pageBuilder: (_, state) =>
-                fadeThroughPage(const OrdersScreen(), state),
-            routes: [
-              // Order placed: fade-through with the slow token so the
-              // tracker has a beat to settle (§3b "success checkmark").
-              GoRoute(
-                path: ":id",
-                pageBuilder: (_, state) => fadeThroughPage(
-                  TrackingScreen(
-                    orderId:
-                        int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
+              routes: [
+                GoRoute(
+                  // Shared-element Hero on the restaurant photo + slide-in (§3b).
+                  path: "restaurant/:id",
+                  pageBuilder: (_, state) => slideRightPage(
+                    RestaurantScreen(
+                      restaurantId: int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
+                    ),
+                    state,
                   ),
-                  state,
-                  token: Motion.slow,
                 ),
+                GoRoute(
+                  // Slide from right (§3b): checkout is a forward push.
+                  path: "checkout",
+                  pageBuilder: (_, state) =>
+                      slideRightPage(const CheckoutScreen(), state),
+                ),
+              ],
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: "/dashboard/orders",
+              pageBuilder: (_, state) => fadeThroughPage(
+                const OrdersScreen(),
+                state,
               ),
-            ],
-          ),
-          GoRoute(
-            path: "profile",
-            pageBuilder: (_, state) =>
-                fadeThroughPage(const ProfileScreen(), state),
-          ),
+              routes: [
+                // Order placed: fade-through with the slow token so the
+                // tracker has a beat to settle (§3b "success checkmark").
+                GoRoute(
+                  path: ":id",
+                  pageBuilder: (_, state) => fadeThroughPage(
+                    TrackingScreen(
+                      orderId:
+                          int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
+                    ),
+                    state,
+                    token: Motion.slow,
+                  ),
+                ),
+              ],
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: "/dashboard/profile",
+              pageBuilder: (_, state) => fadeThroughPage(
+                const ProfileScreen(),
+                state,
+              ),
+            ),
+          ]),
         ],
       ),
       GoRoute(

@@ -79,8 +79,9 @@ enum OrderStatus {
   Color get pillColor {
     switch (this) {
       case OrderStatus.pending:
-      case OrderStatus.accepted:
         return AppColors.statusPending; // #f0c36c
+      case OrderStatus.accepted:
+        return AppColors.statusDelivered; // #1e874b (confirmed)
       case OrderStatus.preparing:
       case OrderStatus.readyForPickup:
         return AppColors.statusPreparing; // #e8a04c

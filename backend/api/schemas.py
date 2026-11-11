@@ -31,18 +31,97 @@ class APIModel(BaseModel):
 # ---------------------------------------------------------------------
 
 class RegisterRequest(APIModel):
-    full_name: str = Field(min_length=1, max_length=120)
-    email: EmailStr
-    phone: str | None = None
-    address: str | None = None
-    barangay: str | None = None
-    password: str = Field(min_length=8, max_length=120)
-    confirm_password: str
+    """Full registration (handout §4).
+
+    Core fields (ID Number, split names, birthdate, six-part address,
+    email, username, password) plus this system's own fields, the three
+    authentication questions and the RA 10173 privacy consent.
+    """
+
+    # --- core ---
+    # The schema only checks that a value was sent; every length and
+    # format rule lives in `core/validators.py` so the error message is
+    # the one the handout asks for (not Pydantic's generic one).
+    id_number: str = Field(min_length=1, max_length=64)
+    first_name: str = Field(min_length=1, max_length=64)
+    middle_name: str | None = Field(default=None, max_length=64)
+    last_name: str = Field(min_length=1, max_length=64)
+    name_extension: str | None = Field(default=None, max_length=32)
+    birthdate: str = Field(min_length=1, max_length=32)
+    purok_street: str = Field(min_length=1, max_length=100)
+    barangay: str = Field(min_length=1, max_length=100)
+    city: str = Field(min_length=1, max_length=100)
+    province: str = Field(min_length=1, max_length=100)
+    country: str = Field(min_length=1, max_length=100)
+    zip_code: str = Field(min_length=1, max_length=16)
+    email: str = Field(min_length=1, max_length=120)
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+    confirm_password: str = Field(min_length=1, max_length=128)
+    # --- this system's fields (handout §4.2) ---
+    phone: str = Field(min_length=1, max_length=32)
+    cuisine_preference: str | None = Field(default=None, max_length=40)
+    allergies: str | None = Field(default=None, max_length=200)
+    delivery_landmark: str | None = Field(default=None, max_length=200)
+    # --- authentication questions (handout §5) ---
+    answer_1: str = Field(min_length=1, max_length=100)
+    answer_2: str = Field(min_length=1, max_length=100)
+    answer_3: str = Field(min_length=1, max_length=100)
+    # --- privacy consent (handout §4.3) ---
+    privacy_consent: bool = False
+    # --- bot trap (protection 8): hidden field, must stay empty ---
+    website: str | None = Field(default=None, max_length=100)
 
 
 class LoginRequest(APIModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=120)
+    """Step 1 of the log-in: username, password and CAPTCHA (§8.1)."""
+
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=64)
+    captcha: str = Field(min_length=1, max_length=10)
+    #: The id handed out with the CAPTCHA image (server keeps the answer).
+    captcha_id: str | None = Field(default=None, max_length=64)
+
+
+class OtpVerifyRequest(APIModel):
+    """Step 2: the 6-digit code sent by email (§6)."""
+
+    username: str = Field(min_length=1, max_length=120)
+    code: str = Field(min_length=4, max_length=10)
+    captcha: str | None = Field(default=None, max_length=10)
+    captcha_id: str | None = Field(default=None, max_length=64)
+
+
+class ResendOtpRequest(APIModel):
+    username: str = Field(min_length=1, max_length=120)
+
+
+class ForgotPasswordRequest(APIModel):
+    """Identify the account and answer a security question (§10)."""
+
+    username: str = Field(min_length=1, max_length=120)
+    question_number: int = Field(ge=1, le=8)
+    answer: str = Field(min_length=1, max_length=50)
+    confirm_answer: str = Field(min_length=1, max_length=50)
+    captcha: str = Field(min_length=1, max_length=10)
+    captcha_id: str | None = Field(default=None, max_length=64)
+
+
+class ChangePasswordRequest(APIModel):
+    """Set the new password after a verified reset (§11)."""
+
+    code: str = Field(min_length=4, max_length=10)
+    password: str = Field(min_length=1, max_length=64)
+    confirm_password: str = Field(min_length=1, max_length=64)
+    captcha: str | None = Field(default=None, max_length=10)
+    captcha_id: str | None = Field(default=None, max_length=64)
+
+
+class CaptchaRequest(APIModel):
+    """The CAPTCHA answer is checked with the id we handed out."""
+
+    captcha_id: str = Field(min_length=1, max_length=64)
+    answer: str = Field(min_length=1, max_length=10)
 
 
 class ProfileUpdateRequest(APIModel):
@@ -297,6 +376,65 @@ class SettingsUpdateRequest(APIModel):
     rider_payout: Decimal | None = Field(default=None, ge=0)
     order_accept_timeout_min: int | None = Field(default=None, ge=1, le=180)
     order_pickup_timeout_min: int | None = Field(default=None, ge=1, le=480)
+
+
+class BarangayToggleRequest(APIModel):
+    is_deliverable: bool | None = None
+    delivery_fee: Decimal | None = Field(default=None, ge=0)
+
+
+_TIME_RE = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+
+
+class TownDayHours(APIModel):
+    day: Literal[
+        "Monday", "Tuesday", "Wednesday", "Thursday",
+        "Friday", "Saturday", "Sunday",
+    ]
+    open: str = Field(pattern=_TIME_RE)
+    close: str = Field(pattern=_TIME_RE)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def open_before_close(self):
+        if self.enabled and self.open >= self.close:
+            raise ValueError("open must be before close")
+        return self
+
+
+class TownDeliverySettings(APIModel):
+    base_delivery_fee: Decimal = Field(ge=0, le=10000)
+    minimum_order: Decimal = Field(ge=0, le=100000)
+    included_km: int = Field(ge=0, le=100)
+    fee_per_km: Decimal = Field(ge=0, le=10000)
+    eta_min: int = Field(ge=1, le=300)
+    eta_max: int = Field(ge=1, le=300)
+    last_order_minutes: int = Field(ge=1, le=240)
+
+    @model_validator(mode="after")
+    def eta_order(self):
+        if self.eta_min > self.eta_max:
+            raise ValueError("eta_min must be <= eta_max")
+        return self
+
+
+class TownProfileUpdateRequest(APIModel):
+    """Full town profile (the admin console saves everything atomically)."""
+
+    name: str = Field(min_length=1, max_length=120)
+    province: str = Field(min_length=1, max_length=60)
+    country: str = Field(min_length=1, max_length=60)
+    timezone: str = Field(min_length=1, max_length=60)
+    accepting_orders: bool
+    delivery: TownDeliverySettings
+    hours: list[TownDayHours]
+
+    @model_validator(mode="after")
+    def exactly_one_day_each(self):
+        days = [entry.day for entry in self.hours]
+        if len(days) != 7 or len(set(days)) != 7:
+            raise ValueError("hours must contain each day of the week once")
+        return self
 
 
 # ---------------------------------------------------------------------

@@ -11,11 +11,9 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/order_status.dart";
-import "../../../features/auth/auth_controller.dart";
 import "../../../features/cart/cart_providers.dart";
 import "../../../features/orders/orders_providers.dart";
 import "../../shared/widgets/cabago_button.dart";
-import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -24,31 +22,8 @@ class OrdersScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
-
-    return DashShell(
-      current: "orders",
-      userName: user?.fullName,
-      userRole: user == null ? null : "Very good taste.",
-      onLogout: () async => ref.read(authControllerProvider.notifier).logout(),
-      basket: null,
-      children: {
-        "discover": DashEntry(Icons.explore_rounded, "Discover",
-            (context) => const SizedBox.shrink()),
-        "orders": DashEntry(Icons.inventory_2_outlined, "My orders",
-            (context) => const _OrdersBody()),
-        "profile": DashEntry(Icons.favorite_border_rounded,
-            "Favorites & profile", (context) => const SizedBox.shrink()),
-      },
-      onNavigate: (key) {
-        switch (key) {
-          case "discover":
-            context.go("/dashboard");
-          case "profile":
-            context.go("/dashboard/profile");
-        }
-      },
-    );
+    // Shell chrome lives in DashboardShell; this is just the Orders body.
+    return const _OrdersBody();
   }
 }
 

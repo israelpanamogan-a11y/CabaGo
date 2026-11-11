@@ -39,31 +39,8 @@ class ProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
-
-    return DashShell(
-      current: "profile",
-      userName: user?.fullName,
-      userRole: user == null ? null : "Very good taste.",
-      onLogout: () async => ref.read(authControllerProvider.notifier).logout(),
-      basket: null,
-      children: {
-        "discover": DashEntry(Icons.explore_rounded, "Discover",
-            (context) => const SizedBox.shrink()),
-        "orders": DashEntry(Icons.inventory_2_outlined, "My orders",
-            (context) => const SizedBox.shrink()),
-        "profile": DashEntry(Icons.favorite_border_rounded,
-            "Favorites & profile", (context) => const _ProfileBody()),
-      },
-      onNavigate: (key) {
-        switch (key) {
-          case "discover":
-            context.go("/dashboard");
-          case "orders":
-            context.go("/dashboard/orders");
-        }
-      },
-    );
+    // Shell chrome lives in DashboardShell; this is just the Profile body.
+    return const _ProfileBody();
   }
 }
 
