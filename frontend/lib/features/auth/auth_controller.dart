@@ -16,6 +16,8 @@ class AuthState {
     this.busy = false,
     this.error,
     this.fieldErrors = const {},
+    this.devCode,
+    this.devCodeEmail,
   });
 
   final AuthPhase phase;
@@ -27,6 +29,15 @@ class AuthState {
   /// wording under the field it belongs to).
   final Map<String, String> fieldErrors;
 
+  /// The log-in / verification code, echoed back by the server ONLY when
+  /// no SMTP server is configured and this is not production. Without it
+  /// the demo has no way to finish the two-step log-in, so the screen
+  /// shows it instead of pretending an email arrived.
+  final String? devCode;
+
+  /// The masked address the code was "sent" to.
+  final String? devCodeEmail;
+
   AuthState copyWith({
     AuthPhase? phase,
     AppUser? user,
@@ -34,6 +45,8 @@ class AuthState {
     String? error,
     Map<String, String>? fieldErrors,
     bool clearError = false,
+    String? devCode,
+    String? devCodeEmail,
   }) =>
       AuthState(
         phase: phase ?? this.phase,
@@ -41,6 +54,8 @@ class AuthState {
         busy: busy ?? this.busy,
         error: clearError ? null : (error ?? this.error),
         fieldErrors: fieldErrors ?? this.fieldErrors,
+        devCode: devCode ?? this.devCode,
+        devCodeEmail: devCodeEmail ?? this.devCodeEmail,
       );
 }
 
@@ -80,14 +95,20 @@ class AuthController extends AsyncNotifier<AuthState> {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       try {
-        await _repo.loginStepOne(
+        final result = await _repo.loginStepOne(
           username: username,
           password: password,
           captchaId: captchaId,
           captchaAnswer: captchaAnswer,
         );
-        // Still signed out - the session waits for the OTP.
-        return const AuthState(phase: AuthPhase.signedOut);
+        // Still signed out - the session waits for the OTP. When the
+        // server has no mail server it echoes the code back so the demo
+        // can finish; carry it to the screen.
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          devCode: result["dev_code"] as String?,
+          devCodeEmail: result["email"] as String?,
+        );
       } on ApiException catch (e) {
         return AuthState(
           phase: AuthPhase.signedOut,
@@ -123,7 +144,13 @@ class AuthController extends AsyncNotifier<AuthState> {
   /// Ask for another log-in code.
   Future<void> resendLoginCode(String username) async {
     try {
-      await _repo.resendLoginCode(username);
+      final result = await _repo.resendLoginCode(username);
+      final previous = state.valueOrNull ?? const AuthState(phase: AuthPhase.signedOut);
+      state = AsyncValue.data(previous.copyWith(
+        devCode: result?["dev_code"] as String?,
+        devCodeEmail: result?["email"] as String?,
+        clearError: true,
+      ));
     } on ApiException catch (e) {
       state = AsyncValue.data(
           (state.valueOrNull ?? const AuthState(phase: AuthPhase.signedOut))
@@ -136,8 +163,14 @@ class AuthController extends AsyncNotifier<AuthState> {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       try {
-        await _repo.register(payload);
-        return const AuthState(phase: AuthPhase.signedOut);
+        final result = await _repo.register(payload);
+        // With no mail server the server echoes the verification code
+        // back so the demo can finish.
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          devCode: result?["dev_code"] as String?,
+          devCodeEmail: result?["email"] as String?,
+        );
       } on ApiException catch (e) {
         return AuthState(
           phase: AuthPhase.signedOut,
@@ -183,7 +216,7 @@ class AuthController extends AsyncNotifier<AuthState> {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       try {
-        await _repo.forgotPassword(
+        final result = await _repo.forgotPassword(
           username: username,
           questionNumber: questionNumber,
           answer: answer,
@@ -191,7 +224,12 @@ class AuthController extends AsyncNotifier<AuthState> {
           captchaId: captchaId,
           captchaAnswer: captchaAnswer,
         );
-        return const AuthState(phase: AuthPhase.signedOut);
+        // With no mail server the server echoes the reset code back.
+        return AuthState(
+          phase: AuthPhase.signedOut,
+          devCode: result?["dev_code"] as String?,
+          devCodeEmail: result?["email"] as String?,
+        );
       } on ApiException catch (e) {
         return AuthState(
           phase: AuthPhase.signedOut,

@@ -101,6 +101,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final auth = ref.watch(authControllerProvider);
     final busy = auth.isLoading;
     final error = auth.valueOrNull?.error;
+    // When the server has no mail server configured it echoes the code
+    // back. Show it, otherwise the demo has no way to finish the log-in.
+    final devCode = auth.valueOrNull?.devCode;
+    final devCodeEmail = auth.valueOrNull?.devCodeEmail;
 
     final panel = Column(
       children: [
@@ -274,6 +278,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                           ],
                         ),
+                        // No SMTP server is configured, so no email will
+                        // ever arrive. The server hands the code back
+                        // instead - show it, with a one-tap fill.
+                        if (devCode != null && devCode.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          AuthDevCodePanel(
+                            code: devCode,
+                            email: devCodeEmail,
+                            controller: _otp,
+                          ),
+                        ],
                       ],
                       const SizedBox(height: 24),
                       SizedBox(

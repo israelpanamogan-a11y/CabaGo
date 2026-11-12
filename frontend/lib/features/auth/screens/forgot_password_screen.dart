@@ -123,6 +123,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final auth = ref.watch(authControllerProvider);
     final busy = auth.isLoading;
     final error = auth.valueOrNull?.error;
+    // With no mail server the server echoes the reset code back.
+    final devCode = auth.valueOrNull?.devCode;
+    final devCodeEmail = auth.valueOrNull?.devCodeEmail;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -259,6 +262,16 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         controller: _otp,
                         helper: "The code expires in 4 minutes.",
                       ),
+                      // No mail server configured - the server hands the
+                      // reset code back instead of emailing it.
+                      if (devCode != null && devCode.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        AuthDevCodePanel(
+                          code: devCode,
+                          email: devCodeEmail,
+                          controller: _otp,
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       AuthField(
                         controller: _password,

@@ -159,6 +159,19 @@ void main() {
     expect(find.text("6-digit code"), findsOneWidget);
     expect(find.text("Verify and sign in"), findsOneWidget);
 
+    // The server echoed the code back (no mail server configured), so the
+    // screen shows it instead of pretending an email arrived.
+    expect(find.text("No mail server configured"), findsOneWidget);
+    expect(find.text("123456"), findsOneWidget);
+    expect(find.text("Use this code"), findsOneWidget);
+
+    // "Use this code" fills the field.
+    await tester.tap(find.text("Use this code"));
+    await tester.pumpAndSettle();
+    final otpField = tester.widget<TextField>(
+        find.widgetWithText(TextField, "000000"));
+    expect(otpField.controller?.text, "123456");
+
     await tester.enterText(
         find.widgetWithText(TextField, "000000"), "123456");
     await tester.tap(find.text("Verify and sign in"));

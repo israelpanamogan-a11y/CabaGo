@@ -166,6 +166,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final auth = ref.watch(authControllerProvider);
     final busy = auth.isLoading;
     final error = auth.valueOrNull?.error;
+    // With no mail server the server echoes the code back - show it,
+    // otherwise the verification step can never be finished.
+    final devCode = auth.valueOrNull?.devCode;
+    final devCodeEmail = auth.valueOrNull?.devCodeEmail;
 
     final panel = Column(
       children: [
@@ -582,6 +586,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               "The code expires in 4 minutes. Check your inbox.",
                           onCompleted: (_) => _verify(),
                         ),
+                        // No mail server configured, so no email will ever
+                        // arrive - the server hands the code back instead.
+                        if (devCode != null && devCode.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          AuthDevCodePanel(
+                            code: devCode,
+                            email: devCodeEmail,
+                            controller: _otp,
+                          ),
+                        ],
                       ],
                       const SizedBox(height: 24),
                       SizedBox(

@@ -170,3 +170,115 @@ class OtpField extends StatelessWidget {
     );
   }
 }
+
+/// The code, shown on screen because no email will ever arrive.
+///
+/// The server only echoes the code back when no SMTP server is configured
+/// and the deployment is not production - so this panel appears in the
+/// demo and never in a real deployment. Without it the two-step log-in
+/// simply cannot be finished on a laptop with no mail account.
+class AuthDevCodePanel extends StatelessWidget {
+  const AuthDevCodePanel({
+    super.key,
+    required this.code,
+    required this.controller,
+    this.email,
+  });
+
+  final String code;
+
+  /// The 6-digit field, so "Use this code" can fill it in.
+  final TextEditingController controller;
+
+  /// The masked address the code was "sent" to.
+  final String? email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        border: Border.all(color: AppColors.brandLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.developer_mode_rounded,
+                  size: 15, color: AppColors.brand),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  "No mail server configured",
+                  style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            email == null
+                ? "Your code is below - use it to finish signing in."
+                : "Your code for $email is below - use it to finish signing in.",
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12, color: AppColors.inkSoft, height: 1.45),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.field),
+                  border: Border.all(color: AppColors.brandLine),
+                ),
+                child: Text(
+                  code,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6,
+                    color: AppColors.brand,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () {
+                  controller.text = code;
+                  controller.selection = TextSelection(
+                    baseOffset: 0,
+                    extentOffset: code.length,
+                  );
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: AppColors.brand,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: const Text(
+                    "Use this code",
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

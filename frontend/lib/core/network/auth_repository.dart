@@ -47,8 +47,9 @@ class AuthRepository {
 
   /// Register. The account is created but not verified: the server
   /// emails a code, and [verifyRegistration] activates it.
-  Future<void> register(Map<String, dynamic> payload) async {
-    await _client.post(ApiEndpoints.register, body: payload);
+  Future<Map<String, dynamic>?> register(Map<String, dynamic> payload) async {
+    final data = await _client.post(ApiEndpoints.register, body: payload);
+    return (data as Map?)?.cast<String, dynamic>();
   }
 
   /// Accept the registration code and sign the user in.
@@ -96,11 +97,12 @@ class AuthRepository {
   }
 
   /// Ask for another log-in code (60 second cooldown).
-  Future<void> resendLoginCode(String username) async {
-    await _client.post(
+  Future<Map<String, dynamic>?> resendLoginCode(String username) async {
+    final data = await _client.post(
       ApiEndpoints.loginResend,
       body: {"username": username},
     );
+    return (data as Map?)?.cast<String, dynamic>();
   }
 
   // ------------------------------------------------------------------
@@ -108,7 +110,7 @@ class AuthRepository {
   // ------------------------------------------------------------------
 
   /// Answer a security question to start a reset.
-  Future<Map<String, dynamic>> forgotPassword({
+  Future<Map<String, dynamic>?> forgotPassword({
     required String username,
     required int questionNumber,
     required String answer,
@@ -124,7 +126,7 @@ class AuthRepository {
       "captcha": captchaAnswer,
       "captcha_id": captchaId,
     });
-    return (data as Map).cast<String, dynamic>();
+    return (data as Map?)?.cast<String, dynamic>();
   }
 
   /// Set the new password with the reset code.
