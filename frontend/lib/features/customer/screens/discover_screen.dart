@@ -17,8 +17,9 @@ import "../../../features/auth/auth_controller.dart";
 import "../../../features/cart/cart_providers.dart";
 import "../../../features/discover/catalog_providers.dart";
 import "../../../features/orders/orders_providers.dart";
+import "../../../features/profile/address_providers.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cards.dart";
-import "../../shared/widgets/dash_topbar.dart";
 import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
@@ -65,6 +66,10 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
+    final home = ref.watch(addressesProvider);
+    final address = home.valueOrNull == null
+        ? null
+        : defaultAddressOf(home.valueOrNull!);
     final filter = ref.watch(discoverFilterProvider);
     final categories = ref.watch(categoriesProvider);
     final restaurants = ref.watch(restaurantsProvider);
@@ -77,16 +82,109 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // ---- .dash-topbar (deliver-to | search | bell) --------------
-        DashTopBar(
-          searchController: _searchCtl,
-          searchHint: "Search dishes, restaurants, or a craving",
-          showClearButton: filter.search.isNotEmpty,
-          onSearch: (v) =>
-              ref.read(discoverFilterProvider.notifier).setSearch(v),
-          onClearSearch: () {
-            _searchCtl.clear();
-            ref.read(discoverFilterProvider.notifier).setSearch("");
-          },
+        Row(
+          children: [
+            Icon(Icons.location_on_rounded, size: 18, color: AppColors.brand),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text("DELIVER TO",
+                      style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: .1,
+                          color: AppColors.muted)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          "Home · ${address?.oneLine ?? "no address yet"}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 15, color: AppColors.muted),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            // ---- search pill, in the top bar (mock layout) -----------
+            Expanded(
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.search_rounded,
+                        size: 17, color: AppColors.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtl,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (v) => ref
+                            .read(discoverFilterProvider.notifier)
+                            .setSearch(v.trim()),
+                        style: const TextStyle(fontSize: 13.5),
+                        decoration: const InputDecoration(
+                          hintText:
+                              "Search dishes, restaurants, or a craving",
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    if (filter.search.isNotEmpty)
+                      GestureDetector(
+                        onTap: () {
+                          _searchCtl.clear();
+                          ref
+                              .read(discoverFilterProvider.notifier)
+                              .setSearch("");
+                        },
+                        child: const Icon(Icons.close_rounded,
+                            size: 15, color: AppColors.muted),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // §6.2 bell — real now (the old stub had no action/badge);
+            // poll:false because the bottom-nav bell already polls.
+            const NotificationsBell(poll: false),
+            const SizedBox(width: 10),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                  color: AppColors.brand, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: Text(
+                user != null && user.fullName.isNotEmpty
+                    ? user.fullName[0].toUpperCase()
+                    : "?",
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
         // ---- active-order banner ------------------------------------

@@ -1,25 +1,19 @@
-/// My orders (customer): top bar, section head, status filters, order cards,
-/// empty state, and the closing rows (next-meal note + help banner).
-///
-/// Layout follows the design mock: "MY ORDERS" eyebrow, headline, subtitle,
-/// a row of status chips, then the list (or a framed empty state), then the
-/// reassurance note and the help banner.
+/// My orders (old "My orders" modal): status-pill cards, filters,
+/// empty/loading/error states → tapping a card opens the tracker.
 library;
 
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
-import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/models/models.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/order_status.dart";
-import "../../cart/cart_providers.dart";
-import "../../orders/orders_providers.dart";
+import "../../../features/cart/cart_providers.dart";
+import "../../../features/orders/orders_providers.dart";
 import "../../shared/widgets/cabago_button.dart";
-import "../../shared/widgets/dash_topbar.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -41,8 +35,6 @@ class _OrdersBody extends ConsumerStatefulWidget {
 }
 
 class _OrdersBodyState extends ConsumerState<_OrdersBody> {
-  final _searchCtl = TextEditingController();
-
   @override
   void initState() {
     super.initState();
@@ -50,12 +42,6 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(ordersProvider.notifier).silentRefresh();
     });
-  }
-
-  @override
-  void dispose() {
-    _searchCtl.dispose();
-    super.dispose();
   }
 
   /// P2: one-tap "Order again" — server rebuilds the basket, skipping
@@ -96,43 +82,28 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(ordersFilterProvider);
-    final search = ref.watch(ordersSearchProvider);
     final orders = ref.watch(ordersProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ---- .dash-topbar (deliver-to | search | bell) --------------
-        DashTopBar(
-          searchController: _searchCtl,
-          searchHint: "Search your orders",
-          showClearButton: search.isNotEmpty,
-          onSearch: (v) =>
-              ref.read(ordersSearchProvider.notifier).state = v,
-          onClearSearch: () {
-            _searchCtl.clear();
-            ref.read(ordersSearchProvider.notifier).state = "";
-          },
+        // dash-topbar (clipped to orders context)
+        const Row(
+          children: [
+            Text("MY ORDERS",
+                style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .1,
+                    color: AppColors.muted)),
+          ],
         ),
-        const SizedBox(height: 22),
-
-        // ---- section head --------------------------------------------
-        const Text("MY ORDERS",
-            style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: .1,
-                color: AppColors.muted)),
         const SizedBox(height: 6),
         Text("Where all the good receipts live",
             style: const TextStyle(
                 fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 6),
-        const Text("Track your current cravings and revisit your favorites.",
-            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
-        const SizedBox(height: 18),
-
-        // ---- status filter chips ---------------------------------------
+        const SizedBox(height: 16),
+        // status filter chips
         Wrap(
           spacing: 10,
           runSpacing: 10,
@@ -154,7 +125,6 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
           ],
         ),
         const SizedBox(height: 20),
-
         orders.when(
           loading: () => const Shimmer(child: ListRowsSkeleton(rows: 4)),
           error: (e, _) => ErrorView(
@@ -163,22 +133,16 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
           ),
           data: (page) {
             if (page.items.isEmpty) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _OrdersEmptyState(
-                    hasSearch: search.isNotEmpty,
-                    onBrowse: () => context.go("/dashboard"),
-                  ),
-                  const SizedBox(height: 26),
-                  const _NextMealNote(),
-                  const SizedBox(height: 18),
-                  const _HelpBanner(),
-                ],
+              return EmptyView(
+                icon: Icons.receipt_long_rounded,
+                title: "No orders here yet",
+                message:
+                    "When you place an order it shows up in this list — receipt and all.",
+                actionLabel: "Find something tasty",
+                onAction: () => context.go("/dashboard"),
               );
             }
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final order in page.items)
                   Padding(
@@ -198,10 +162,6 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
                           ref.read(ordersProvider.notifier).loadMore(),
                     ),
                   ),
-                const SizedBox(height: 10),
-                const _NextMealNote(),
-                const SizedBox(height: 18),
-                const _HelpBanner(),
               ],
             );
           },
@@ -209,144 +169,6 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
       ],
     );
   }
-}
-
-/// Framed empty state — the mock draws it as a bordered card (not a
-/// shadowed one) so it reads as "nothing here yet", not "something broke".
-class _OrdersEmptyState extends StatelessWidget {
-  const _OrdersEmptyState({required this.hasSearch, required this.onBrowse});
-
-  final bool hasSearch;
-  final VoidCallback onBrowse;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 46),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 58,
-              height: 58,
-              decoration: const BoxDecoration(
-                color: AppColors.brandSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.receipt_long_rounded,
-                  size: 26, color: AppColors.brand),
-            ),
-            const SizedBox(height: 16),
-            Text("No orders here yet",
-                style: GoogleFonts.plusJakartaSans(
-                    fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Text(
-                hasSearch
-                    ? "Nothing matched that search. Try another word, or clear the filter."
-                    : "When you place an order it shows up in this list — receipt and all.",
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13, color: AppColors.muted, height: 1.55),
-              ),
-            ),
-            const SizedBox(height: 18),
-            CabagoButton(
-              label: "Find something tasty",
-              onPressed: onBrowse,
-            ),
-          ],
-        ),
-      );
-}
-
-/// "🛵 Your next good meal is just around the corner."
-class _NextMealNote extends StatelessWidget {
-  const _NextMealNote();
-
-  @override
-  Widget build(BuildContext context) => Column(
-        children: [
-          const Divider(color: AppColors.line, height: 26),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.delivery_dining_rounded,
-                  size: 15, color: AppColors.brand),
-              const SizedBox(width: 8),
-              Text("Your next good meal is just around the corner.",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5, color: AppColors.muted)),
-            ],
-          ),
-        ],
-      );
-}
-
-/// "Need a hand with an order?" — soft band with a Get help link.
-class _HelpBanner extends StatelessWidget {
-  const _HelpBanner();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-        decoration: BoxDecoration(
-          color: AppColors.creamDeep,
-          borderRadius: BorderRadius.circular(AppRadius.field),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                  color: Colors.white, shape: BoxShape.circle),
-              child: const Icon(Icons.support_agent_rounded,
-                  size: 17, color: AppColors.inkSoft),
-            ),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text("Need a hand with an order?",
-                      style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 2),
-                  Text("We're here for the little questions, too.",
-                      style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5, color: AppColors.muted)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            GestureDetector(
-              onTap: () => context.go("/dashboard/profile"),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text("Get help",
-                      style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.brand)),
-                  const Icon(Icons.arrow_outward,
-                      size: 13, color: AppColors.brand),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
 }
 
 class _OrderCard extends StatelessWidget {
