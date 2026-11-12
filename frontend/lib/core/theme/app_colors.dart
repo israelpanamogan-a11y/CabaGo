@@ -37,12 +37,6 @@ abstract class AppColors {
   // --card #ffffff
   static const Color card = Colors.white;
 
-  // --sage #edf3ea / --sage-line #dce8da — the "need a hand" band.
-  // A soft, low-saturation green so the closing row reads as calm help,
-  // not another orange call-to-action.
-  static const Color sage = Color(0xFFEDF3EA);
-  static const Color sageLine = Color(0xFFDCE8DA);
-
   // Errors (--error-bg / --error-ink / input border #f6c9c9)
   static const Color errorBg = Color(0xFFFDECEC);
   static const Color errorInk = Color(0xFFC0392B);
