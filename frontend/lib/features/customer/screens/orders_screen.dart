@@ -1,10 +1,15 @@
-/// My orders (old "My orders" modal): status-pill cards, filters,
-/// empty/loading/error states → tapping a card opens the tracker.
+/// My orders (customer): top bar, section head, status filters, the order
+/// list (or a framed empty state), and the closing rows.
+///
+/// Layout follows the design mock: "MY ORDERS" eyebrow, headline, subtitle,
+/// a row of status chips, then the list — or the framed empty state, which
+/// carries the closing note inside it — then the help band.
 library;
 
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
+import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/models/models.dart";
 import "../../../core/theme/app_colors.dart";
@@ -13,6 +18,8 @@ import "../../../core/utils/formatters.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/cart/cart_providers.dart";
 import "../../../features/orders/orders_providers.dart";
+import "../../../features/profile/address_providers.dart";
+import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
@@ -35,6 +42,11 @@ class _OrdersBody extends ConsumerStatefulWidget {
 }
 
 class _OrdersBodyState extends ConsumerState<_OrdersBody> {
+  final _searchCtl = TextEditingController();
+
+  /// What the customer typed in the top-bar search pill.
+  String _search = "";
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +54,12 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(ordersProvider.notifier).silentRefresh();
     });
+  }
+
+  @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
   }
 
   /// P2: one-tap "Order again" — server rebuilds the basket, skipping
@@ -79,6 +97,17 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
     ));
   }
 
+  /// The search filters the loaded orders by restaurant name or order number.
+  List<OrderModel> _filter(List<OrderModel> items) {
+    final needle = _search.trim().toLowerCase();
+    if (needle.isEmpty) return items;
+    return items.where((o) {
+      if (o.restaurantName.toLowerCase().contains(needle)) return true;
+      if (o.id.toString() == needle) return true;
+      return o.itemSummary.toLowerCase().contains(needle);
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(ordersFilterProvider);
@@ -87,23 +116,35 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // dash-topbar (clipped to orders context)
-        const Row(
-          children: [
-            Text("MY ORDERS",
-                style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .1,
-                    color: AppColors.muted)),
-          ],
+        // ---- top bar (deliver-to | search | bell) ----------------------
+        _OrdersTopBar(
+          searchController: _searchCtl,
+          onSearch: (v) => setState(() => _search = v),
+          onClearSearch: () {
+            _searchCtl.clear();
+            setState(() => _search = "");
+          },
+          hasSearch: _search.isNotEmpty,
         ),
+        const SizedBox(height: 22),
+
+        // ---- section head ----------------------------------------------
+        const Text("MY ORDERS",
+            style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: .1,
+                color: AppColors.muted)),
         const SizedBox(height: 6),
         Text("Where all the good receipts live",
             style: const TextStyle(
                 fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 16),
-        // status filter chips
+        const SizedBox(height: 6),
+        const Text("Track your current cravings and revisit your favorites.",
+            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 18),
+
+        // ---- status filter chips ---------------------------------------
         Wrap(
           spacing: 10,
           runSpacing: 10,
@@ -111,7 +152,7 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
             for (final (key, label) in const [
               (null, "All"),
               ("pending", "Pending"),
-              ("preparing", "In the kitchen"),
+              ("preparing", "In the Kitchen"),
               ("out_for_delivery", "On the way"),
               ("delivered", "Delivered"),
               ("cancelled", "Cancelled"),
@@ -125,6 +166,7 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
           ],
         ),
         const SizedBox(height: 20),
+
         orders.when(
           loading: () => const Shimmer(child: ListRowsSkeleton(rows: 4)),
           error: (e, _) => ErrorView(
@@ -132,19 +174,26 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
             onRetry: () => ref.read(ordersProvider.notifier).refresh(),
           ),
           data: (page) {
-            if (page.items.isEmpty) {
-              return EmptyView(
-                icon: Icons.receipt_long_rounded,
-                title: "No orders here yet",
-                message:
-                    "When you place an order it shows up in this list — receipt and all.",
-                actionLabel: "Find something tasty",
-                onAction: () => context.go("/dashboard"),
+            final visible = _filter(page.items);
+
+            if (visible.isEmpty) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OrdersEmptyState(
+                    hasSearch: _search.isNotEmpty,
+                    onBrowse: () => context.go("/dashboard"),
+                  ),
+                  const SizedBox(height: 18),
+                  const _HelpBand(),
+                ],
               );
             }
+
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final order in page.items)
+                for (final order in visible)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 14),
                     child: _OrderCard(
@@ -162,6 +211,10 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
                           ref.read(ordersProvider.notifier).loadMore(),
                     ),
                   ),
+                const SizedBox(height: 10),
+                const _NextMealNote(),
+                const SizedBox(height: 18),
+                const _HelpBand(),
               ],
             );
           },
@@ -169,6 +222,275 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
       ],
     );
   }
+}
+
+/// The customer top bar: "DELIVER TO" + address, the order search pill and
+/// the notifications bell. Mirrors the Discover header, with the search
+/// placeholder pointing at orders instead of the catalogue.
+class _OrdersTopBar extends ConsumerWidget {
+  const _OrdersTopBar({
+    required this.searchController,
+    required this.onSearch,
+    required this.onClearSearch,
+    required this.hasSearch,
+  });
+
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearch;
+  final VoidCallback onClearSearch;
+  final bool hasSearch;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final home = ref.watch(addressesProvider);
+    final address =
+        home.valueOrNull == null ? null : defaultAddressOf(home.valueOrNull!);
+
+    return Row(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text("DELIVER TO",
+                  style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .1,
+                      color: AppColors.muted)),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      "Home · ${address?.oneLine ?? "no address yet"}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded,
+                      size: 15, color: AppColors.muted),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 14),
+        // ---- search pill -------------------------------------------------
+        Expanded(
+          child: Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.search_rounded, size: 17, color: AppColors.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: searchController,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (v) => onSearch(v.trim()),
+                    style: const TextStyle(fontSize: 13.5),
+                    decoration: const InputDecoration(
+                      hintText: "Search your orders",
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                if (hasSearch)
+                  GestureDetector(
+                    onTap: onClearSearch,
+                    child: const Icon(Icons.close_rounded,
+                        size: 15, color: AppColors.muted),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        // §6.2 bell — poll:false because the bottom-nav bell already polls.
+        const NotificationsBell(poll: false),
+      ],
+    );
+  }
+}
+
+/// Framed empty state — the mock draws it as a bordered card (not a
+/// shadowed one) so it reads as "nothing here yet", not "something broke".
+/// The closing note sits inside it, below a rule.
+class _OrdersEmptyState extends StatelessWidget {
+  const _OrdersEmptyState({required this.hasSearch, required this.onBrowse});
+
+  final bool hasSearch;
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 46),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 58,
+              height: 58,
+              decoration: const BoxDecoration(
+                color: AppColors.brandSoft,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.receipt_long_rounded,
+                  size: 26, color: AppColors.brand),
+            ),
+            const SizedBox(height: 16),
+            Text("No orders here yet",
+                style: GoogleFonts.plusJakartaSans(
+                    fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Text(
+                hasSearch
+                    ? "Nothing matched that search. Try another word, or clear the filter."
+                    : "When you order it shows up in this list — receipt and all.",
+                textAlign: TextAlign.center,
+                style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13, color: AppColors.muted, height: 1.55),
+              ),
+            ),
+            const SizedBox(height: 18),
+            CabagoButton(
+              label: "Find something tasty",
+              trailing: const Icon(Icons.arrow_forward_rounded,
+                  size: 15, color: Colors.white),
+              onPressed: onBrowse,
+            ),
+            const SizedBox(height: 30),
+            const _NextMealNote(inCard: true),
+          ],
+        ),
+      );
+}
+
+/// "Your last good meal is just around the corner."
+class _NextMealNote extends StatelessWidget {
+  const _NextMealNote({this.inCard = false});
+
+  /// Inside the empty-state card the note follows a rule; on the list it
+  /// brings its own.
+  final bool inCard;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.line),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(Icons.delivery_dining_rounded,
+              size: 11, color: AppColors.brand),
+        ),
+        const SizedBox(width: 8),
+        Text("Your last good meal is just around the corner.",
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5, color: AppColors.muted)),
+      ],
+    );
+
+    if (inCard) {
+      return Column(
+        children: [
+          const Divider(color: AppColors.line, height: 1),
+          const SizedBox(height: 16),
+          row,
+        ],
+      );
+    }
+    return Column(
+      children: [
+        const Divider(color: AppColors.line, height: 26),
+        row,
+      ],
+    );
+  }
+}
+
+/// "Need a hand with an order?" — a soft sage band with a Get help link.
+class _HelpBand extends StatelessWidget {
+  const _HelpBand();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        decoration: BoxDecoration(
+          color: AppColors.sage,
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          border: Border.all(color: AppColors.sageLine),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                  color: Colors.white, shape: BoxShape.circle),
+              child: const Icon(Icons.support_agent_rounded,
+                  size: 17, color: AppColors.inkSoft),
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text("Need a hand with an order?",
+                      style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text("We're here for the tricky moments.",
+                      style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5, color: AppColors.muted)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            GestureDetector(
+              onTap: () => context.go("/dashboard/profile"),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text("Get help",
+                      style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.brand)),
+                  const Icon(Icons.arrow_forward_rounded,
+                      size: 13, color: AppColors.brand),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _OrderCard extends StatelessWidget {
@@ -200,66 +522,68 @@ class _OrderCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.card),
             border: Border.all(
                 color: live ? AppColors.brandLine : AppColors.line),
-            boxShadow: AppShadows.soft,
           ),
           child: Column(
             children: [
               Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: status.pillColor.withValues(alpha: .14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(status.icon, size: 22, color: status.pillColor),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: status.pillColor.withValues(alpha: .14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(status.icon, size: 22, color: status.pillColor),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(order.restaurantName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800)),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(order.restaurantName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                            Text("#${order.id}",
+                                style: const TextStyle(
+                                    fontSize: 12, color: AppColors.muted)),
+                          ],
                         ),
-                        Text("#${order.id}",
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.muted)),
+                        const SizedBox(height: 4),
+                        Text(
+                          "${formatRelative(order.placedAt)} · "
+                          "${order.itemSummary}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12.5, color: AppColors.muted),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "${formatRelative(order.placedAt)} · "
-                      "${order.itemSummary}",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 12.5, color: AppColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  StatusPill(label: status.label, color: status.pillColor, small: true),
-                  const SizedBox(height: 6),
-                  Text(pesoCompact(order.total),
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      StatusPill(
+                          label: status.label,
+                          color: status.pillColor,
+                          small: true),
+                      const SizedBox(height: 6),
+                      Text(pesoCompact(order.total),
+                          style: const TextStyle(
+                              fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
                 ],
               ),
-            ],
-          ),
               if (canReorder) ...[
                 const SizedBox(height: 12),
                 Row(
