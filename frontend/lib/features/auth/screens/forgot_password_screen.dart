@@ -126,6 +126,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     // With no mail server the server echoes the reset code back.
     final devCode = auth.valueOrNull?.devCode;
     final devCodeEmail = auth.valueOrNull?.devCodeEmail;
+    // The server owns the resend cooldown.
+    final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -260,7 +262,17 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                     ] else ...[
                       OtpField(
                         controller: _otp,
-                        helper: "The code expires in 4 minutes.",
+                        helper: "The code expires in 1 minute.",
+                      ),
+                      const SizedBox(height: 10),
+                      // The code only lives for a minute, so the customer
+                      // needs a way to ask for another one.
+                      AuthResendControl(
+                        cooldownSeconds: retryAfterSeconds,
+                        hint: "Sent to the email on your account.",
+                        onResend: () => ref
+                            .read(authControllerProvider.notifier)
+                            .resendResetCode(_username.text.trim()),
                       ),
                       // No mail server configured - the server hands the
                       // reset code back instead of emailing it.

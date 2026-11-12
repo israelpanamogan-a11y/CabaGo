@@ -170,6 +170,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     // otherwise the verification step can never be finished.
     final devCode = auth.valueOrNull?.devCode;
     final devCodeEmail = auth.valueOrNull?.devCodeEmail;
+    // The server owns the resend cooldown.
+    final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
 
     final panel = Column(
       children: [
@@ -583,8 +585,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         OtpField(
                           controller: _otp,
                           helper:
-                              "The code expires in 4 minutes. Check your inbox.",
+                              "The code expires in 1 minute. Check your inbox.",
                           onCompleted: (_) => _verify(),
+                        ),
+                        const SizedBox(height: 10),
+                        // The code only lives for a minute, so the customer
+                        // needs a way to ask for another one.
+                        AuthResendControl(
+                          cooldownSeconds: retryAfterSeconds,
+                          hint: "Sent to the email on your account.",
+                          onResend: () => ref
+                              .read(authControllerProvider.notifier)
+                              .resendRegisterCode(_username.text.trim()),
                         ),
                         // No mail server configured, so no email will ever
                         // arrive - the server hands the code back instead.

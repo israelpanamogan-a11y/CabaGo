@@ -30,6 +30,8 @@ abstract class ApiEndpoints {
   static const String login = "/auth/login";
   static const String loginVerify = "/auth/login/verify";
   static const String loginResend = "/auth/login/resend";
+  static const String registerResend = "/auth/register/resend";
+  static const String resetResend = "/auth/reset/resend";
   static const String forgotPassword = "/auth/forgot-password";
   static const String changePassword = "/auth/change-password";
   static const String captcha = "/auth/captcha";

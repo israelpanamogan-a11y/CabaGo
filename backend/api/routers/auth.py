@@ -132,44 +132,37 @@ def resend_login_otp(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Resend the log-in code (60 s cooldown, 3 per 15 min)."""
+    """Send another log-in code (60 s cooldown, 3 per 15 min)."""
     request.state.db = db
-    user = auth_service._find_user(db, payload.username)
-    if user is None:
-        # Same answer for an unknown account (no enumeration).
-        return {
-            "sent": True,
-            "message": "If that account exists, we sent a new code.",
-        }
-    from ..db.models import OtpCode
-    from sqlalchemy import select
-
-    latest = db.scalar(
-        select(OtpCode)
-        .where(OtpCode.purpose == otp_service.LOGIN, OtpCode.target == user.email)
-        .order_by(OtpCode.created_at.desc())
+    return auth_service.resend_otp(
+        db, otp_service.LOGIN, payload.username, request=request
     )
-    allowed, wait = otp_service.resend_allowed(latest)
-    if not allowed:
-        raise ApiError(
-            429,
-            f"Please wait {wait} seconds before requesting another code.",
-            code="OTP_COOLDOWN",
-        )
-    _, code = otp_service.issue(db, otp_service.LOGIN, user.email, user_id=user.id)
-    from ..services import email_service
 
-    email_service.send_login_otp(user.email, code)
-    activity_log.record(
-        db,
-        activity_log.OTP_SENT,
-        request=request,
-        username_typed=payload.username,
-        user_id=user.id,
-        details="purpose=login resent",
+
+@router.post("/register/resend")
+def resend_register_otp(
+    payload: ResendOtpRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Send another registration code (60 s cooldown, 3 per 15 min)."""
+    request.state.db = db
+    return auth_service.resend_otp(
+        db, otp_service.REGISTER, payload.username, request=request
     )
-    db.commit()
-    return {"sent": True, "message": "We sent a new code."}
+
+
+@router.post("/reset/resend")
+def resend_reset_otp(
+    payload: ResendOtpRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Send another password-reset code (60 s cooldown, 3 per 15 min)."""
+    request.state.db = db
+    return auth_service.resend_otp(
+        db, otp_service.RESET, payload.username, request=request
+    )
 
 
 @router.post("/forgot-password")

@@ -45,7 +45,7 @@ Student number **241-00864** → **D1 = 6** (second-to-last digit), **D2 = 4** (
 | Lockout tier 1 (seconds) | 15 + D1 | **21** |
 | Lockout tier 2 (seconds) | 30 + (2 × D1) | **42** |
 | Lockout tier 3 (seconds) | 60 + (4 × D1) | **84** |
-| OTP expiry (minutes) | 3 + (D2 mod 3) | **4** |
+| OTP expiry (minutes) | 3 + (D2 mod 3) | **4** → **1** in this build |
 | Idle session timeout (minutes) | 5 + (D1 mod 5) | **6** |
 | IP block threshold (failures in 10 min, any account) | 8 + D2 | **12** |
 | Auth question A | Q[(D2 mod 8) + 1] | **Q5** — What street did you live on in Grade 1? |
@@ -62,7 +62,7 @@ Every one of these numbers lives in **one file** — `backend/api/core/seed_valu
 | Password | 8–64 characters, at least one letter and one number, Weak/Medium/Strong meter |
 | Name field | 2–24 characters, letters only, Title Case, no double spaces, no three identical letters in a row |
 | Lockout | 3 failures → 21 s · 6 → 42 s · 9 → 84 s |
-| OTP | 6 digits, 4-minute expiry, 3 wrong entries cancel it, 60 s resend cooldown, 3 resends per 15 min |
+| OTP | 6 digits, 1-minute expiry, 3 wrong entries cancel it, 60 s resend cooldown, 3 resends per 15 min |
 | IP block | 12 failures from one IP in 10 minutes → that IP is blocked for 10 minutes |
 | Idle timeout | 6 minutes (warn at 5) |
 | Questions | Q5, Q8, Q2 — answered identically by the four demo accounts |

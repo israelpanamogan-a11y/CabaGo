@@ -15,7 +15,7 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.exceptions import ApiError
@@ -96,11 +96,38 @@ def resend_allowed(row: OtpCode | None) -> tuple[bool, int]:
     return True, 0
 
 
-def resend_count(row: OtpCode | None) -> int:
+def latest_code(db: Session, purpose: str, target: str) -> OtpCode | None:
+    """The most recent code issued for this purpose and target."""
+    return db.scalar(
+        select(OtpCode)
+        .where(OtpCode.purpose == purpose, OtpCode.target == target)
+        .order_by(OtpCode.created_at.desc())
+    )
+
+
+def cooldown_remaining(db: Session, purpose: str, target: str) -> int:
+    """Seconds the caller must wait before another code may be sent.
+
+    Zero means "you can resend right now". The client uses this to run
+    its countdown, so the timer is the server's decision and not the
+    phone's idea of it.
+    """
+    allowed, wait = resend_allowed(latest_code(db, purpose, target))
+    return 0 if allowed else wait
+
+
+def resend_count(db: Session, purpose: str, target: str) -> int:
     """How many codes were issued for this target inside the window."""
-    if row is None:
-        return 0
-    return 1
+    since = utcnow() - timedelta(minutes=OTP_RESEND_WINDOW_MINUTES)
+    return db.scalar(
+        select(func.count())
+        .select_from(OtpCode)
+        .where(
+            OtpCode.purpose == purpose,
+            OtpCode.target == target,
+            OtpCode.created_at >= since,
+        )
+    ) or 0
 
 
 def verify(

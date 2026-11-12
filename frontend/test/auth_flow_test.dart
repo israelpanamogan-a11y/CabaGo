@@ -159,6 +159,11 @@ void main() {
     expect(find.text("6-digit code"), findsOneWidget);
     expect(find.text("Verify and sign in"), findsOneWidget);
 
+    // The code lives for a minute, and the server owns the resend
+    // cooldown, so the screen counts it down.
+    expect(find.text("Resend in 60s"), findsOneWidget);
+    expect(find.text("Resend code"), findsNothing);
+
     // The server echoed the code back (no mail server configured), so the
     // screen shows it instead of pretending an email arrived.
     expect(find.text("No mail server configured"), findsOneWidget);
@@ -181,6 +186,77 @@ void main() {
     expect(fake.calls.contains("POST /auth/login"), isTrue);
     expect(fake.calls.contains("POST /auth/login/verify"), isTrue);
     expect(router.routeInformationProvider.value.uri.path, "/dashboard");
+
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets("the code can be re-sent once the cooldown is over",
+      (WidgetTester tester) async {
+    final fake = FakeAdapter();
+    ApiClient.instance.dio.httpClientAdapter = fake;
+    ApiClient.instance.dio.transformer = SyncTransformer();
+    fake.can("POST", "/auth/login", {
+      "otp_required": true,
+      "email": "c***r@cabago.ph",
+      "expires_in_minutes": 1,
+      "retry_after_seconds": 60,
+      "dev_code": "111111",
+    });
+    fake.can("POST", "/auth/login/resend", {
+      "sent": true,
+      "email": "c***r@cabago.ph",
+      "expires_in_minutes": 1,
+      "retry_after_seconds": 60,
+      "dev_code": "222222",
+    });
+    fake.can("GET", "/auth/captcha", {});
+
+    final container = ProviderContainer();
+    final router = container.read(routerProvider);
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        parent: container,
+        child: MaterialApp.router(
+          routerDelegate: router.routerDelegate,
+          routeInformationParser: router.routeInformationParser,
+          routeInformationProvider: router.routeInformationProvider,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    router.go("/login");
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "you@cabago.ph"), "customer01");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Your password"), "Customer123");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Type the code"), "ABCDE");
+    await tester.tap(find.text("Log in"));
+    await tester.pumpAndSettle();
+
+    // The countdown runs for a minute before the link comes back.
+    expect(find.text("Resend in 60s"), findsOneWidget);
+    expect(fake.calls.contains("POST /auth/login/resend"), isFalse);
+
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text("Resend code"), findsOneWidget);
+
+    // Asking for another code hits the server and shows the new one.
+    await tester.tap(find.text("Resend code"));
+    await tester.pumpAndSettle();
+    expect(fake.calls.contains("POST /auth/login/resend"), isTrue);
+    expect(find.text("222222"), findsOneWidget);
+    // And the countdown starts again.
+    expect(find.text("Resend in 60s"), findsOneWidget);
 
     container.dispose();
     await tester.pump(const Duration(seconds: 1));

@@ -35,7 +35,7 @@ Every timer and threshold above comes from student number **241-00864**
 (D1 = 6, D2 = 4) and lives in `backend/api/core/seed_values.py`:
 
 - lockout tiers **21 s / 42 s / 84 s**
-- OTP expiry **4 minutes**
+- OTP expiry **1 minute**
 - IP block threshold **12** failures in 10 minutes
 - idle timeout **6 minutes**
 - username **6–20** characters, password **8+**, name fields **max 24**

@@ -35,6 +35,8 @@ from ..core.security import create_tokens, hash_password, verify_password
 from ..core.seed_values import (
     FAILURES_BEFORE_FORGOT_LINK,
     OTP_EXPIRY_MINUTES,
+    OTP_RESEND_COOLDOWN_SECONDS,
+    OTP_RESEND_LIMIT,
     STUDENT_NUMBER,
 )
 from ..core.validators import (
@@ -268,6 +270,8 @@ def register(db: Session, payload: dict, request=None) -> dict:
         "email": _masked_email(email),
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "message": "Account created. Check your email for the verification code.",
+        # When the client may ask for another code.
+        "retry_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         # Development convenience (no SMTP configured, not production):
         # the code is echoed back so the demo works without an inbox.
         **({"dev_code": code} if email_service.expose_codes() else {}),
@@ -400,6 +404,86 @@ def login(db: Session, payload: dict, request=None) -> dict:
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "forgot_password_available": True,
         "message": "We sent a 6-digit code to your email.",
+        # When the client may ask for another one (handout §6.2 - a 60
+        # second cooldown).
+        "retry_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+        **({"dev_code": code} if email_service.expose_codes() else {}),
+    }
+
+
+def resend_otp(
+    db: Session,
+    purpose: str,
+    username: str,
+    request=None,
+) -> dict:
+    """Send another one-time code for an account.
+
+    One function for all three flows (log-in, registration, password
+    reset) so the cooldown, the resend limit and the audit trail are the
+    same everywhere:
+
+    * a 60 second cooldown between codes,
+    * at most 3 codes per 15 minutes,
+    * a new code cancels the previous one,
+    * an unknown account gets the same answer as a known one, so this
+      endpoint cannot be used to find out who has an account.
+    """
+    user = _find_user(db, username)
+    if user is None:
+        # Same answer for an unknown account (no enumeration).
+        return {
+            "sent": True,
+            "message": "If that account exists, we sent a new code.",
+            "retry_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+        }
+
+    target = user.email
+    wait = otp_service.cooldown_remaining(db, purpose, target)
+    if wait > 0:
+        raise ApiError(
+            429,
+            f"Please wait {wait} seconds before requesting another code.",
+            code="OTP_COOLDOWN",
+            errors={"retry_after_seconds": [str(wait)]},
+        )
+
+    # At most OTP_RESEND_LIMIT resends per window. The first code was not
+    # a resend, so the total number of codes allowed is one more than the
+    # limit.
+    sent_count = otp_service.resend_count(db, purpose, target)
+    if sent_count > OTP_RESEND_LIMIT:
+        raise ApiError(
+            429,
+            "Too many codes requested. Try again in a few minutes.",
+            code="OTP_RESEND_LIMIT",
+        )
+
+    _, code = otp_service.issue(db, purpose, target, user_id=user.id)
+    if purpose == otp_service.LOGIN:
+        email_service.send_login_otp(target, code)
+    elif purpose == otp_service.REGISTER:
+        email_service.send_registration_otp(target, code)
+    else:
+        email_service.send_reset_otp(target, code)
+
+    activity_log.record(
+        db,
+        activity_log.OTP_SENT,
+        request=request,
+        username_typed=username,
+        user_id=user.id,
+        details=f"purpose={purpose} resent",
+    )
+    db.commit()
+    return {
+        "sent": True,
+        "email": _masked_email(target),
+        "expires_in_minutes": OTP_EXPIRY_MINUTES,
+        "message": "We sent a new code.",
+        "retry_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+        # Development convenience - the code is only echoed back when no
+        # mail server is configured and this is not production.
         **({"dev_code": code} if email_service.expose_codes() else {}),
     }
 
@@ -528,6 +612,8 @@ def forgot_password(db: Session, payload: dict, request=None) -> dict:
         "email": _masked_email(user.email),
         "expires_in_minutes": OTP_EXPIRY_MINUTES,
         "message": "We sent a password reset code to your email.",
+        # When the client may ask for another code.
+        "retry_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         **({"dev_code": code} if email_service.expose_codes() else {}),
     }
 

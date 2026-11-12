@@ -18,6 +18,7 @@ class AuthState {
     this.fieldErrors = const {},
     this.devCode,
     this.devCodeEmail,
+    this.retryAfterSeconds = 60,
   });
 
   final AuthPhase phase;
@@ -38,6 +39,11 @@ class AuthState {
   /// The masked address the code was "sent" to.
   final String? devCodeEmail;
 
+  /// How long the client must wait before it may ask for another code.
+  /// The server owns this number (60 seconds), so the countdown on screen
+  /// can never disagree with the server.
+  final int retryAfterSeconds;
+
   AuthState copyWith({
     AuthPhase? phase,
     AppUser? user,
@@ -47,6 +53,7 @@ class AuthState {
     bool clearError = false,
     String? devCode,
     String? devCodeEmail,
+    int? retryAfterSeconds,
   }) =>
       AuthState(
         phase: phase ?? this.phase,
@@ -56,6 +63,7 @@ class AuthState {
         fieldErrors: fieldErrors ?? this.fieldErrors,
         devCode: devCode ?? this.devCode,
         devCodeEmail: devCodeEmail ?? this.devCodeEmail,
+        retryAfterSeconds: retryAfterSeconds ?? this.retryAfterSeconds,
       );
 }
 
@@ -108,6 +116,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           phase: AuthPhase.signedOut,
           devCode: result["dev_code"] as String?,
           devCodeEmail: result["email"] as String?,
+          retryAfterSeconds:
+              (result["retry_after_seconds"] as num?)?.toInt() ?? 60,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -142,13 +152,35 @@ class AuthController extends AsyncNotifier<AuthState> {
   }
 
   /// Ask for another log-in code.
-  Future<void> resendLoginCode(String username) async {
+  Future<void> resendLoginCode(String username) =>
+      _resend(() => _repo.resendLoginCode(username));
+
+  /// Ask for another registration code.
+  Future<void> resendRegisterCode(String username) =>
+      _resend(() => _repo.resendRegisterCode(username));
+
+  /// Ask for another password-reset code.
+  Future<void> resendResetCode(String username) =>
+      _resend(() => _repo.resendResetCode(username));
+
+  /// The shared resend.
+  ///
+  /// The server answers with the seconds still to wait (the cooldown), so
+  /// the countdown the screen shows is the server's number and not a
+  /// guess. With no mail server configured it also hands the new code
+  /// straight back.
+  Future<void> _resend(
+    Future<Map<String, dynamic>?> Function() call,
+  ) async {
     try {
-      final result = await _repo.resendLoginCode(username);
-      final previous = state.valueOrNull ?? const AuthState(phase: AuthPhase.signedOut);
+      final result = await call();
+      final previous =
+          state.valueOrNull ?? const AuthState(phase: AuthPhase.signedOut);
       state = AsyncValue.data(previous.copyWith(
         devCode: result?["dev_code"] as String?,
-        devCodeEmail: result?["email"] as String?,
+        devCodeEmail: result?["email"] as String? ?? previous.devCodeEmail,
+        retryAfterSeconds:
+            (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
         clearError: true,
       ));
     } on ApiException catch (e) {
@@ -170,6 +202,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           phase: AuthPhase.signedOut,
           devCode: result?["dev_code"] as String?,
           devCodeEmail: result?["email"] as String?,
+          retryAfterSeconds:
+              (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -229,6 +263,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           phase: AuthPhase.signedOut,
           devCode: result?["dev_code"] as String?,
           devCodeEmail: result?["email"] as String?,
+          retryAfterSeconds:
+              (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
         );
       } on ApiException catch (e) {
         return AuthState(

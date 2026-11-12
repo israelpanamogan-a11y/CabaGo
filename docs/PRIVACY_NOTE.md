@@ -61,7 +61,7 @@ advertising trackers.
 | Your account (profile, addresses, preferences) | As long as your account is open, and for 12 months after you close it (so your orders can still be reconciled with the restaurants). |
 | Order history | 24 months — needed for the restaurants' and riders' bookkeeping. |
 | Security logs | 24 months. After that they are archived or deleted, so an old entry cannot be used against you later. |
-| One-time codes | Deleted once used or once expired (4 minutes). |
+| One-time codes | Deleted once used or once expired (1 minute). |
 | Password history | The last 3 password hashes, so the system can refuse a reused password. Overwritten as you change it. |
 
 ---

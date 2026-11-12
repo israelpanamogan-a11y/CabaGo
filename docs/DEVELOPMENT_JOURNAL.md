@@ -16,7 +16,7 @@ So this week was mostly about *reading* what the app already did well and findin
 * The admin console had an Audit log tab, but it recorded **admin actions** ("someone changed an order"), not **security events** ("someone tried to log in as Casey"). The handout wants the second kind.
 * The registration form had four fields. The handout wants a lot more.
 
-I also computed my seed numbers and wrote them into one file, `backend/api/core/seed_values.py`, so that every part of the app — the API, the Flutter client and the documentation — reads the same numbers. Student number 241-00864 gives D1 = 6 and D2 = 4, so my lockout tiers are 21 s / 42 s / 84 s, my OTP expires after 4 minutes, my IP block threshold is 12 failures, and my three security questions are Q5, Q8 and Q2.
+I also computed my seed numbers and wrote them into one file, `backend/api/core/seed_values.py`, so that every part of the app — the API, the Flutter client and the documentation — reads the same numbers. Student number 241-00864 gives D1 = 6 and D2 = 4, so my lockout tiers are 21 s / 42 s / 84 s, my OTP expires after 1 minute (the handout formula gives 4 — I shortened it for the demo, and left the formula in the file so the deviation is visible), my IP block threshold is 12 failures, and my three security questions are Q5, Q8 and Q2.
 
 **Where I got stuck**
 
@@ -41,7 +41,7 @@ The most useful thing I learned is that a security control has to be enforced **
 This was the big one: the whole security layer, in the order the handout grades it.
 
 1. **Registration** was rewritten around the handout's §4 field list: ID Number as the primary key, split names with the full rule set (letters only, Title Case, no double spaces, no three identical letters in a row), birthdate with the age calculated *by the server*, and the six-part address. On top of that: my four system fields — contact number, cuisine preference, allergies, delivery landmark — and the three authentication questions.
-2. **One-time codes** for three flows (register, log-in, reset). Six digits from `secrets`, stored hashed, bound to a purpose, with a 4-minute expiry, three strikes, single use, and a 60-second resend cooldown.
+2. **One-time codes** for three flows (register, log-in, reset). Six digits from `secrets`, stored hashed, bound to a purpose, with a 1-minute expiry, three strikes, single use, and a 60-second resend cooldown — every flow can ask for another code, and the server owns the countdown.
 3. **The log-in became two steps.** The password is checked first; only then does the server email a code, and only the code creates a session. The same pattern applies to the reset.
 4. **Progressive lockout** and **IP blocking** — the seeded tiers, and 12 failures from one IP across any account.
 5. **CAPTCHA** — my own image generator rather than reCAPTCHA, because the lab network may be offline and reCAPTCHA needs a key I would have to obtain. The answer is stored server-side, so deleting the widget in the browser tools changes nothing.

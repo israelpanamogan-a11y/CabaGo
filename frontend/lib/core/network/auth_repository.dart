@@ -98,10 +98,25 @@ class AuthRepository {
 
   /// Ask for another log-in code (60 second cooldown).
   Future<Map<String, dynamic>?> resendLoginCode(String username) async {
-    final data = await _client.post(
-      ApiEndpoints.loginResend,
-      body: {"username": username},
-    );
+    return resendOtp(ApiEndpoints.loginResend, username);
+  }
+
+  /// Ask for another registration code (60 second cooldown).
+  Future<Map<String, dynamic>?> resendRegisterCode(String username) async {
+    return resendOtp(ApiEndpoints.registerResend, username);
+  }
+
+  /// Ask for another password-reset code (60 second cooldown).
+  Future<Map<String, dynamic>?> resendResetCode(String username) async {
+    return resendOtp(ApiEndpoints.resetResend, username);
+  }
+
+  /// The shared "send me another code" call.
+  ///
+  /// The server owns the cooldown: it answers with the number of seconds
+  /// still to wait, so the countdown on screen always matches the server.
+  Future<Map<String, dynamic>?> resendOtp(String path, String username) async {
+    final data = await _client.post(path, body: {"username": username});
     return (data as Map?)?.cast<String, dynamic>();
   }
 

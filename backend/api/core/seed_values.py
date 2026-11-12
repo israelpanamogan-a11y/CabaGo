@@ -16,7 +16,8 @@ Formulas (handout §2.2 "Mine" column):
     lockout tier 1 (3 fails)      15 + D1                 = 21 s
     lockout tier 2 (6 fails)      30 + (2 x D1)           = 42 s
     lockout tier 3 (9 fails)      60 + (4 x D1)           = 84 s
-    OTP expiry (minutes)         3 + (D2 mod 3)          = 4 min
+    OTP expiry (minutes)         3 + (D2 mod 3)           = 4 min
+                                  -> 1 min in this build
     idle session timeout (min)   5 + (D1 mod 5)          = 6 min
     IP block threshold           8 + D2                   = 12
     auth question A             Q[(D2 mod 8) + 1]         = Q5
@@ -64,8 +65,20 @@ LOCKOUT_TIER_SECONDS = (
 )
 
 # --- OTP (handout §6.2) ----------------------------------------------
-OTP_EXPIRY_MINUTES = 3 + (_d2() % 3)                     # 4
+#: How long a code stays usable.
+#:
+#: The handout formula (handout §2.2) is 3 + (D2 mod 3) = 4 minutes for
+#: student 241-00864. This project runs the demo with a 1 minute window
+#: instead, so the two-step log-in can be shown quickly and the
+#: "it expired - resend it" path is one tap away rather than four
+#: minutes of waiting. The formula is kept alongside so the deviation is
+#: visible instead of hidden.
+OTP_EXPIRY_MINUTES_FORMULA = 3 + (_d2() % 3)              # 4 (handout)
+OTP_EXPIRY_MINUTES = 1                                     # demo value
 OTP_MAX_ATTEMPTS = 3
+#: How long the "Resend code" link stays disabled after a code is sent.
+#: Same length as the expiry, so the moment a code dies the customer can
+#: already ask for a fresh one.
 OTP_RESEND_COOLDOWN_SECONDS = 60
 OTP_RESEND_LIMIT = 3
 OTP_RESEND_WINDOW_MINUTES = 15
@@ -128,7 +141,11 @@ def seed_table() -> list[tuple[str, str, str]]:
             "60 + (4 x D1)",
             str(LOCKOUT_TIER_3_SECONDS),
         ),
-        ("OTP expiry (minutes)", "3 + (D2 mod 3)", str(OTP_EXPIRY_MINUTES)),
+        (
+            "OTP expiry (minutes)",
+            "3 + (D2 mod 3) = 4, shortened to 1 for the demo",
+            str(OTP_EXPIRY_MINUTES),
+        ),
         (
             "Idle session timeout (minutes)",
             "5 + (D1 mod 5)",

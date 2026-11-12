@@ -4,6 +4,7 @@
 /// deleting this widget in the browser changes nothing.
 library;
 
+import "dart:async";
 import "dart:typed_data";
 
 import "package:flutter/material.dart";
@@ -171,14 +172,127 @@ class OtpField extends StatelessWidget {
   }
 }
 
+/// "Resend code" with a countdown, used by log-in, registration and
+/// password reset.
+///
+/// The cooldown comes from the server (60 seconds), so the countdown can
+/// never disagree with the rule the server actually enforces. The button
+/// comes back the moment the timer runs out - which is the same moment
+/// the previous code expires.
+class AuthResendControl extends StatefulWidget {
+  const AuthResendControl({
+    super.key,
+    required this.onResend,
+    this.cooldownSeconds = 60,
+    this.hint = "Sent to the email on your account.",
+    this.label = "Resend code",
+  });
+
+  /// Asks the server for a fresh code.
+  final Future<void> Function() onResend;
+
+  /// How long the server makes the customer wait between codes.
+  final int cooldownSeconds;
+
+  final String hint;
+
+  /// The link text when the countdown is not running.
+  final String label;
+
+  @override
+  State<AuthResendControl> createState() => _AuthResendControlState();
+}
+
+class _AuthResendControlState extends State<AuthResendControl> {
+  int _secondsLeft = 0;
+  bool _busy = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // The code has just been sent, so the customer cannot ask for another
+    // one yet - the countdown starts straight away.
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    setState(() => _secondsLeft = widget.cooldownSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (_secondsLeft > 0) _secondsLeft -= 1;
+      });
+      if (_secondsLeft <= 0) timer.cancel();
+    });
+  }
+
+  Future<void> _resend() async {
+    if (_busy || _secondsLeft > 0) return;
+    setState(() => _busy = true);
+    try {
+      await widget.onResend();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _start();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = _secondsLeft > 0;
+    return Row(
+      children: [
+        const Icon(Icons.mail_outline_rounded, size: 15, color: AppColors.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            widget.hint,
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5, color: AppColors.muted),
+          ),
+        ),
+        if (waiting)
+          Text("Resend in ${_secondsLeft}s",
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted))
+        else
+          GestureDetector(
+            onTap: _resend,
+            child: Text(
+              _busy ? "Sending…" : widget.label,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _busy ? AppColors.muted : AppColors.brand),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The code, shown on screen because no email will ever arrive.
 ///
 /// The server only echoes the code back when no SMTP server is configured
 /// and the deployment is not production - so this panel appears in the
 /// demo and never in a real deployment. Without it the two-step log-in
 /// simply cannot be finished on a laptop with no mail account.
-class AuthDevCodePanel extends StatelessWidget {
-  const AuthDevCodePanel({
+class AuthDevCodePanel extends StatelessWidget {  const AuthDevCodePanel({
     super.key,
     required this.code,
     required this.controller,

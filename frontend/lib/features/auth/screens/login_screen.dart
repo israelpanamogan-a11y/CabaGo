@@ -32,7 +32,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _otp = TextEditingController();
   bool _obscure = true;
   bool _stepTwo = false;
-  int _resendSeconds = 0;
 
   @override
   void dispose() {
@@ -41,17 +40,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _captcha.dispose();
     _otp.dispose();
     super.dispose();
-  }
-
-  void _startResendTimer() {
-    _resendSeconds = 60;
-    Future<void>.delayed(const Duration(seconds: 1), () {
-      if (!mounted) return;
-      setState(() {
-        if (_resendSeconds > 0) _resendSeconds -= 1;
-      });
-      if (_resendSeconds > 0) _startResendTimer();
-    });
   }
 
   Future<void> _submitPassword() async {
@@ -68,7 +56,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!mounted) return;
     if (ok) {
       setState(() => _stepTwo = true);
-      _startResendTimer();
     } else {
       // A new CAPTCHA after every attempt.
       ref.read(captchaControllerProvider.notifier).refresh();
@@ -105,6 +92,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // back. Show it, otherwise the demo has no way to finish the log-in.
     final devCode = auth.valueOrNull?.devCode;
     final devCodeEmail = auth.valueOrNull?.devCodeEmail;
+    // The server owns the cooldown, so the countdown matches the rule it
+    // actually enforces.
+    final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
 
     final panel = Column(
       children: [
@@ -244,39 +234,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           onCompleted: (_) => _submitOtp(),
                         ),
                         const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            const Icon(Icons.mail_outline_rounded,
-                                size: 15, color: AppColors.muted),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                "Sent to the email on your account.",
-                                style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 12.5, color: AppColors.muted),
-                              ),
-                            ),
-                            if (_resendSeconds > 0)
-                              Text("Resend in ${_resendSeconds}s",
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.muted))
-                            else
-                              GestureDetector(
-                                onTap: () {
-                                  ref
-                                      .read(authControllerProvider.notifier)
-                                      .resendLoginCode(_username.text.trim());
-                                  _startResendTimer();
-                                },
-                                child: const Text("Resend code",
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.brand)),
-                              ),
-                          ],
+                        // "Resend code" with the server's 60 second
+                        // cooldown running.
+                        AuthResendControl(
+                          cooldownSeconds: retryAfterSeconds,
+                          onResend: () => ref
+                              .read(authControllerProvider.notifier)
+                              .resendLoginCode(_username.text.trim()),
                         ),
                         // No SMTP server is configured, so no email will
                         // ever arrive. The server hands the code back
