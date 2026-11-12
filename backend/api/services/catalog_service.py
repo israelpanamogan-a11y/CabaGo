@@ -10,7 +10,8 @@ from ..serializers import serialize_menu_item
 
 
 def list_restaurants(args: dict):
-    """Returns a SELECT for the paginator. Filters: q, category, featured, open."""
+    """Returns a SELECT for the paginator. Filters: q, category, cuisine,
+    featured, open."""
     query = select(Restaurant).where(Restaurant.is_active.is_(True))
 
     term = (args.get("q") or "").strip()
@@ -23,6 +24,12 @@ def list_restaurants(args: dict):
                 Restaurant.tags.ilike(like),
             )
         )
+
+    # The IT 107 "Cuisine Preference" - the customer said they like
+    # Filipino, so the feed can lead with Filipino kitchens.
+    cuisine = (args.get("cuisine") or "").strip()
+    if cuisine:
+        query = query.where(Restaurant.cuisine.ilike(cuisine))
 
     category = args.get("category")
     if category:

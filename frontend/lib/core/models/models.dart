@@ -15,6 +15,9 @@ class AppUser {
     required this.email,
     this.phone,
     required this.role,
+    this.cuisinePreference,
+    this.allergies,
+    this.deliveryLandmark,
   });
 
   final int id;
@@ -25,7 +28,24 @@ class AppUser {
   /// customer | restaurant | rider | admin
   final String role;
 
+  // --- IT 107 system fields --------------------------------------------
+  /// "Filipino" - what the customer said they like. Drives the Discover
+  /// feed so the system field actually does something.
+  final String? cuisinePreference;
+
+  /// "Shellfish, Peanuts" - shown to the kitchen on every order.
+  final String? allergies;
+
+  /// "near 7-Eleven" - the default landmark for new addresses.
+  final String? deliveryLandmark;
+
   String get firstName => fullName.split(" ").first;
+
+  /// True when the customer has a real preference (not "None"/blank).
+  bool get hasCuisinePreference {
+    final value = cuisinePreference?.trim() ?? "";
+    return value.isNotEmpty && value.toLowerCase() != "none";
+  }
 
   static AppUser fromMap(Map<String, dynamic> m) => AppUser(
         id: (m["id"] as num).toInt(),
@@ -33,6 +53,9 @@ class AppUser {
         email: (m["email"] ?? "") as String,
         phone: m["phone"] as String?,
         role: (m["role"] ?? "customer") as String,
+        cuisinePreference: m["cuisine_preference"] as String?,
+        allergies: m["allergies"] as String?,
+        deliveryLandmark: m["delivery_landmark"] as String?,
       );
 
   Map<String, dynamic> toMap() => {
@@ -41,6 +64,9 @@ class AppUser {
         "email": email,
         "phone": phone,
         "role": role,
+        "cuisine_preference": cuisinePreference,
+        "allergies": allergies,
+        "delivery_landmark": deliveryLandmark,
       };
 }
 
@@ -52,6 +78,7 @@ class AddressModel {
     this.apt,
     this.barangay,
     required this.city,
+    this.landmark,
     required this.isDefault,
   });
 
@@ -61,6 +88,9 @@ class AddressModel {
   final String? apt;
   final String? barangay;
   final String city;
+
+  /// The IT 107 "Delivery Landmark" for this address ("near 7-Eleven").
+  final String? landmark;
 
   final bool isDefault;
 
@@ -82,6 +112,7 @@ class AddressModel {
         apt: m["apt"] as String?,
         barangay: m["barangay"] as String?,
         city: (m["city"] ?? "Cabadbaran City") as String,
+        landmark: m["landmark"] as String?,
         isDefault: (m["is_default"] ?? false) == true,
       );
 
@@ -91,6 +122,7 @@ class AddressModel {
         "apt": apt,
         "barangay": barangay,
         "city": city,
+        "landmark": landmark,
         "is_default": isDefault,
       };
 }
@@ -390,6 +422,59 @@ class TimelineEntry {
       );
 }
 
+/// The IT 107 system-defined fields, filtered by who is asking.
+///
+/// The server decides what each role may see; the client just renders
+/// whatever it is given. An allergy is food-safety information the kitchen
+/// needs; the contact number is confidential and only the rider carrying
+/// the bag gets a callable one.
+class CustomerContext {
+  const CustomerContext({
+    this.allergies,
+    this.cuisinePreference,
+    this.deliveryLandmark,
+    this.contactNumber,
+    this.contactMasked = false,
+    this.canCallCustomer = false,
+  });
+
+  /// "Shellfish, Peanuts" - shown to the kitchen as a warning.
+  final String? allergies;
+
+  /// "Filipino" - the customer's stated cuisine preference.
+  final String? cuisinePreference;
+
+  /// "near 7-Eleven" - shown to the rider who delivers here.
+  final String? deliveryLandmark;
+
+  /// The contact number, masked for everyone except the assigned rider.
+  final String? contactNumber;
+
+  /// True when [contactNumber] is masked, so the UI can say so.
+  final bool contactMasked;
+
+  /// True when the viewer may dial the customer (the assigned rider).
+  final bool canCallCustomer;
+
+  bool get hasAllergies =>
+      allergies != null && allergies!.trim().isNotEmpty;
+
+  bool get hasLandmark =>
+      deliveryLandmark != null && deliveryLandmark!.trim().isNotEmpty;
+
+  static CustomerContext fromMap(Map<String, dynamic>? m) {
+    if (m == null) return const CustomerContext();
+    return CustomerContext(
+      allergies: m["allergies"] as String?,
+      cuisinePreference: m["cuisine_preference"] as String?,
+      deliveryLandmark: m["delivery_landmark"] as String?,
+      contactNumber: m["contact_number"] as String?,
+      contactMasked: (m["contact_masked"] ?? false) == true,
+      canCallCustomer: (m["can_call_customer"] ?? false) == true,
+    );
+  }
+}
+
 class OrderModel {
   const OrderModel({
     required this.id,
@@ -413,6 +498,7 @@ class OrderModel {
     this.riderName,
     this.deliveryStatus,
     this.deliveryId,
+    this.customerContext = const CustomerContext(),
   });
 
   final int id;
@@ -441,6 +527,10 @@ class OrderModel {
 
   /// Set when the payload came from the rider feed (Delivery row id).
   final int? deliveryId;
+
+  /// The IT 107 system fields, already filtered by the server for the
+  /// role that is looking at this order.
+  final CustomerContext customerContext;
 
   bool get isCancellableFlow => status != "delivered" && status != "cancelled";
   bool get isDelivered => status == "delivered";
@@ -497,6 +587,9 @@ class OrderModel {
       deliveryId: m["delivery_id"] == null
           ? null
           : (m["delivery_id"] as num).toInt(),
+      customerContext: CustomerContext.fromMap(
+        (m["customer_context"] as Map?)?.cast<String, dynamic>(),
+      ),
     );
   }
 }

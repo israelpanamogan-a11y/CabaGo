@@ -631,6 +631,54 @@ class _OwnerOrderCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
+          // --- IT 107 system field: food-safety warning ---------------
+          // The customer told us at registration that they cannot eat
+          // something. The kitchen must see it before it cooks.
+          if (order.customerContext.hasAllergies)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.errorBg,
+                  borderRadius: BorderRadius.circular(AppRadius.field),
+                  border: Border.all(color: AppColors.errorLine),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        size: 16, color: AppColors.errorInk),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Text(
+                            "Allergy warning: ",
+                            style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.errorInk,
+                                height: 1.4),
+                          ),
+                          Expanded(
+                            child: Text(
+                              order.customerContext.allergies!,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.errorInk,
+                                  height: 1.4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ...order.items.map((item) => Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(

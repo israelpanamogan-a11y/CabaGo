@@ -82,7 +82,7 @@ def claim_delivery(db: Session, order_id: int, user: User) -> dict:
         order_id=order.id,
     )
     db.refresh(order)
-    return serialize_order(order)
+    return serialize_order(order, viewer=user)
 
 
 def claimed_deliveries(db: Session, user: User) -> list[dict]:
@@ -97,7 +97,7 @@ def claimed_deliveries(db: Session, user: User) -> list[dict]:
         order = db.get(Order, delivery.order_id)
         if not order:
             continue
-        view = serialize_order(order)
+        view = serialize_order(order, viewer=user)
         view["delivery_status"] = delivery.status
         view["delivery_id"] = delivery.id
         out.append(view)
@@ -144,7 +144,7 @@ def update_delivery(db: Session, user: User, delivery_id: int, new_status: str) 
         raise ApiError(400, "Unsupported delivery status.")
 
     db.refresh(order)
-    return serialize_order(order)
+    return serialize_order(order, viewer=user)
 
 
 def rider_history(db: Session, user: User) -> list[dict]:

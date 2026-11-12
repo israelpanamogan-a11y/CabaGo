@@ -47,6 +47,88 @@ class DiscoverScreen extends ConsumerWidget {
   }
 }
 
+/// "You like Filipino" — the IT 107 Cuisine Preference, doing something.
+///
+/// The field was captured at registration; this strip is where it pays
+/// off: one tap puts the customer's preferred cuisine at the front of the
+/// feed, and one tap again puts everything back.
+class _CuisinePreferenceStrip extends StatelessWidget {
+  const _CuisinePreferenceStrip({
+    required this.cuisine,
+    required this.applied,
+    required this.onApply,
+    required this.onClear,
+  });
+
+  final String cuisine;
+  final bool applied;
+  final VoidCallback onApply;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        decoration: BoxDecoration(
+          color: AppColors.brandSoft,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: AppColors.brandLine),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: const BoxDecoration(
+                  color: Colors.white, shape: BoxShape.circle),
+              child: const Icon(Icons.restaurant_rounded,
+                  size: 17, color: AppColors.brand),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text("You said you like $cuisine",
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(
+                    applied
+                        ? "Showing $cuisine kitchens first."
+                        : "Tap to lead with $cuisine kitchens.",
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: applied ? onClear : onApply,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: applied ? Colors.white : AppColors.brand,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(
+                      color: applied ? AppColors.brandLine : AppColors.brand),
+                ),
+                child: Text(
+                  applied ? "Show all" : "Show me",
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: applied ? AppColors.brand : Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 class _DiscoverBody extends ConsumerStatefulWidget {
   const _DiscoverBody();
 
@@ -299,6 +381,21 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
           }),
         ),
         const SizedBox(height: 22),
+        // ---- "your taste" strip (IT 107 Cuisine Preference) -----------
+        // The customer told us at registration what they like. Here it is
+        // again, doing something: one tap filters the feed to that cuisine.
+        if (user != null && user.hasCuisinePreference)
+          _CuisinePreferenceStrip(
+            cuisine: user.cuisinePreference!,
+            applied: filter.cuisine == user.cuisinePreference,
+            onApply: () => ref
+                .read(discoverFilterProvider.notifier)
+                .setCuisine(user.cuisinePreference),
+            onClear: () =>
+                ref.read(discoverFilterProvider.notifier).setCuisine(null),
+          ),
+        if (user != null && user.hasCuisinePreference)
+          const SizedBox(height: 18),
         // ---- favorites shelf (P3) ------------------------------------
         _FavoritesShelf(restaurants: favRestaurants, onTapOpen: (r) =>
             context.go("/dashboard/restaurant/${r.id}")),

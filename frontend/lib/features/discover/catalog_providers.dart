@@ -9,17 +9,23 @@ import "../../core/network/api_endpoints.dart";
 
 /// Discover filters (search box + craving chips).
 class DiscoverFilter {
-  const DiscoverFilter({this.search = "", this.categoryId});
+  const DiscoverFilter({this.search = "", this.categoryId, this.cuisine});
 
   final String search;
   final int? categoryId;
 
-  bool get isDefault => search.isEmpty && categoryId == null;
+  /// The IT 107 "Cuisine Preference" applied to the feed.
+  final String? cuisine;
 
-  DiscoverFilter copyWith({String? search, int? categoryId, bool clearCategory = false}) =>
+  bool get isDefault =>
+      search.isEmpty && categoryId == null && cuisine == null;
+
+  DiscoverFilter copyWith(
+          {String? search, int? categoryId, bool clearCategory = false, String? cuisine, bool clearCuisine = false}) =>
       DiscoverFilter(
         search: search ?? this.search,
         categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+        cuisine: clearCuisine ? null : (cuisine ?? this.cuisine),
       );
 }
 
@@ -36,6 +42,15 @@ class DiscoverFilterNotifier extends StateNotifier<DiscoverFilter> {
       state = state.copyWith(clearCategory: true);
     } else {
       state = state.copyWith(categoryId: id);
+    }
+  }
+
+  /// Apply the customer's own cuisine preference to the feed.
+  void setCuisine(String? value) {
+    if (value == null || value.isEmpty) {
+      state = state.copyWith(clearCuisine: true);
+    } else {
+      state = state.copyWith(cuisine: value);
     }
   }
 }
@@ -62,6 +77,8 @@ class RestaurantsList extends AsyncNotifier<Page<Restaurant>> {
       "sort": "rating",
       if (filter.search.isNotEmpty) "q": filter.search,
       if (filter.categoryId != null) "category": filter.categoryId,
+      if (filter.cuisine != null && filter.cuisine!.isNotEmpty)
+        "cuisine": filter.cuisine,
     });
     return Page.from(data as Map<String, dynamic>, Restaurant.fromMap);
   }

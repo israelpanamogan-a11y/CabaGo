@@ -119,6 +119,9 @@ class Address(Base):
     apt: Mapped[str | None] = mapped_column(String(120))
     barangay: Mapped[str | None] = mapped_column(String(120))
     city: Mapped[str] = mapped_column(String(120), nullable=False, default="Cabadbaran City")
+    #: The IT 107 "Delivery Landmark" for this address ("near 7-Eleven").
+    #: Shown to the rider who is assigned to deliver here.
+    landmark: Mapped[str | None] = mapped_column(String(100))
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
 
@@ -310,6 +313,13 @@ class Order(Base):
     # the deadline by which a pending order must be accepted.
     cancel_reason: Mapped[str | None] = mapped_column(String(120))
     accept_by: Mapped[datetime | None] = mapped_column(DateTime())
+    # --- IT 107 system fields, snapshotted at checkout -------------------
+    # What the customer declared at the moment they ordered. Kept on the
+    # order (not read live from the profile) so editing a profile later can
+    # never rewrite what the kitchen was told.
+    customer_allergies: Mapped[str | None] = mapped_column(String(100))
+    customer_cuisine_preference: Mapped[str | None] = mapped_column(String(30))
+    customer_delivery_landmark: Mapped[str | None] = mapped_column(String(100))
     placed_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow, index=True)
     delivered_at: Mapped[datetime | None] = mapped_column()
 

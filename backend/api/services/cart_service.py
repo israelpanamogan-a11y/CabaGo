@@ -397,6 +397,16 @@ def checkout(
         idempotency_key=key,
         accept_by=accept_by,
         placed_at=utcnow(),
+        # --- IT 107 system fields, frozen at the moment of ordering -----
+        # Snapshot, not a live read: if the customer edits their profile
+        # later, the kitchen must still see what they declared for THIS
+        # order. The contact number is deliberately not copied - it stays
+        # encrypted on the user row.
+        customer_allergies=(user.allergies or None),
+        customer_cuisine_preference=(user.cuisine_preference or None),
+        customer_delivery_landmark=(
+            address.landmark or user.delivery_landmark or None
+        ),
     )
     db.add(order)
     db.flush()

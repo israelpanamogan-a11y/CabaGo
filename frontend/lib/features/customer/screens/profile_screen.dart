@@ -22,6 +22,7 @@ import "../../../features/profile/address_providers.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
 /// Full favorite-restaurant cards straight from the API.
@@ -54,9 +55,22 @@ class _ProfileBody extends ConsumerStatefulWidget {
 class _ProfileBodyState extends ConsumerState<_ProfileBody> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
+  late final TextEditingController _allergies;
+  late final TextEditingController _landmark;
+  String _cuisine = "None";
   bool _saving = false;
   String? _profileMsg;
   bool _profileErr = false;
+
+  /// The IT 107 "Cuisine Preference" choices - the same list the server
+  /// accepts (handout §4.2).
+  static const _cuisines = [
+    "Filipino",
+    "Ilocano",
+    "Bisaya",
+    "Pampanga-style",
+    "None",
+  ];
 
   @override
   void initState() {
@@ -64,12 +78,19 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     final user = ref.read(currentUserProvider);
     _name = TextEditingController(text: user?.fullName ?? "");
     _phone = TextEditingController(text: user?.phone ?? "");
+    // The IT 107 system fields.
+    _allergies = TextEditingController(text: user?.allergies ?? "");
+    _landmark = TextEditingController(text: user?.deliveryLandmark ?? "");
+    final cuisine = user?.cuisinePreference ?? "";
+    _cuisine = _cuisines.contains(cuisine) ? cuisine : "None";
   }
 
   @override
   void dispose() {
     _name.dispose();
     _phone.dispose();
+    _allergies.dispose();
+    _landmark.dispose();
     super.dispose();
   }
 
@@ -106,8 +127,35 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     if (mounted) setState(() => _saving = false);
   }
 
-  Future<void> _addOrEditAddress([AddressModel? existing]) async {
-    final saved = await showCabagoSheet<Map<String, dynamic>?>(
+  /// Save the IT 107 system fields: cuisine preference, allergies and
+  /// the delivery landmark. They change over time (a new allergy, a new
+  /// address), so the customer must be able to correct them.
+  Future<void> _saveTaste() async {
+    setState(() {
+      _saving = true;
+      _profileMsg = null;
+    });
+    try {
+      await ApiClient.instance.patch(ApiEndpoints.myProfile, body: {
+        "cuisine_preference": _cuisine,
+        "allergies": _allergies.text.trim(),
+        "delivery_landmark": _landmark.text.trim(),
+      });
+      await ref.read(authControllerProvider.notifier).refreshUser();
+      setState(() {
+        _profileErr = false;
+        _profileMsg = "Food settings saved. We'll keep them in mind.";
+      });
+    } catch (e) {
+      setState(() {
+        _profileErr = true;
+        _profileMsg = e is ApiException ? e.message : "$e";
+      });
+    }
+    if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _addOrEditAddress([AddressModel? existing]) async {    final saved = await showCabagoSheet<Map<String, dynamic>?>(
       context,
       _AddressFormSheet(existing: existing),
     );
@@ -221,6 +269,88 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                     label: _saving ? "Saving…" : "Save profile",
                     small: true,
                     onPressed: _saving ? null : _saveProfile,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        // ---- IT 107 system fields ------------------------------------
+        // Cuisine preference, allergies and the delivery landmark. These
+        // are not decoration: the kitchen sees the allergies on every
+        // order, the rider gets the landmark, and the cuisine preference
+        // leads the Discover feed.
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: AppShadows.soft,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.restaurant_menu_rounded,
+                      size: 17, color: AppColors.brand),
+                  const SizedBox(width: 9),
+                  const Text("Your food settings",
+                      style: TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w800)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                "Tell us once - the kitchen and the rider see these for you.",
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 16),
+              Text("Cuisine preference",
+                  style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final cuisine in _cuisines)
+                    CravingChip(
+                      label: cuisine,
+                      icon: "",
+                      selected: _cuisine == cuisine,
+                      onTap: () => setState(() => _cuisine = cuisine),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _LabeledField(
+                label: "Allergies / restrictions (optional)",
+                controller: _allergies,
+              ),
+              const SizedBox(height: 10),
+              _LabeledField(
+                label: "Delivery landmark (optional)",
+                controller: _landmark,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (_profileMsg != null)
+                    Expanded(
+                      child: Text(_profileMsg!,
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _profileErr
+                                  ? AppColors.errorInk
+                                  : AppColors.successInk)),
+                    ),
+                  CabagoButton(
+                    label: _saving ? "Saving…" : "Save food settings",
+                    small: true,
+                    onPressed: _saving ? null : _saveTaste,
                   ),
                 ],
               ),
@@ -496,6 +626,7 @@ class _AddressFormSheetState extends ConsumerState<_AddressFormSheet> {
   late final TextEditingController _street;
   late final TextEditingController _apt;
   late final TextEditingController _city;
+  late final TextEditingController _landmark;
   String? _barangay;
   bool _default = false;
   bool _busy = false;
@@ -508,6 +639,11 @@ class _AddressFormSheetState extends ConsumerState<_AddressFormSheet> {
     _street = TextEditingController(text: a?.street ?? "");
     _apt = TextEditingController(text: a?.apt ?? "");
     _city = TextEditingController(text: a?.city ?? "Cabadbaran City");
+    // The IT 107 Delivery Landmark - prefilled from the profile's own
+    // landmark when the address does not have one yet.
+    _landmark = TextEditingController(
+      text: a?.landmark ?? ref.read(currentUserProvider)?.deliveryLandmark ?? "",
+    );
     _barangay = a?.barangay;
     _default = a?.isDefault ?? false;
   }
@@ -518,6 +654,7 @@ class _AddressFormSheetState extends ConsumerState<_AddressFormSheet> {
     _street.dispose();
     _apt.dispose();
     _city.dispose();
+    _landmark.dispose();
     super.dispose();
   }
 
@@ -530,6 +667,7 @@ class _AddressFormSheetState extends ConsumerState<_AddressFormSheet> {
       if (_apt.text.trim().isNotEmpty) "apt": _apt.text.trim(),
       "barangay": _barangay ?? "",
       "city": _city.text.trim(),
+      if (_landmark.text.trim().isNotEmpty) "landmark": _landmark.text.trim(),
       "is_default": _default,
     });
   }
@@ -563,6 +701,12 @@ class _AddressFormSheetState extends ConsumerState<_AddressFormSheet> {
             _SheetField(label: "Street", controller: _street, hint: "M.R. Palma St."),
             const SizedBox(height: 12),
             _SheetField(label: "Purok / lot (optional)", controller: _apt, hint: "Purok 2"),
+            const SizedBox(height: 12),
+            _SheetField(
+              label: "Delivery landmark (optional)",
+              controller: _landmark,
+              hint: "near 7-Eleven",
+            ),
             const SizedBox(height: 12),
             Text("Barangay",
                 style: GoogleFonts.plusJakartaSans(

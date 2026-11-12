@@ -39,6 +39,7 @@ dependencies:
   # works on web and mobile alike. v13 because flutter_secure_storage
   # 11.x pins win32 ^6 (older file_picker majors need win32 ^5).
   file_picker: ^13.3.2
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

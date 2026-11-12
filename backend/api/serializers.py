@@ -73,6 +73,7 @@ def serialize_address(a) -> dict:
         "apt": a.apt,
         "barangay": a.barangay,
         "city": a.city,
+        "landmark": getattr(a, "landmark", None),
         "is_default": a.is_default,
     }
 
@@ -113,10 +114,102 @@ def serialize_me(u) -> dict:
         "username": getattr(u, "username", None),
         "phone": phone,
         "role": u.role_name,
+        # --- IT 107 system fields, so the client can act on them ---------
+        "cuisine_preference": getattr(u, "cuisine_preference", None),
+        "allergies": getattr(u, "allergies", None),
+        "delivery_landmark": getattr(u, "delivery_landmark", None),
     }
 
 
-def serialize_order(o, include_items: bool = True) -> dict:
+def _viewer_is_assigned_rider(order, viewer) -> bool:
+    """True when *viewer* is the rider this delivery is assigned to."""
+    if viewer is None or getattr(viewer, "role_name", "") != "rider":
+        return False
+    profile = getattr(viewer, "rider_profile", None)
+    delivery = getattr(order, "delivery", None)
+    if not profile or not delivery:
+        return False
+    return delivery.rider_id == profile.id
+
+
+def _viewer_owns_restaurant(order, viewer) -> bool:
+    """True when *viewer* owns the kitchen this order belongs to."""
+    if viewer is None or getattr(viewer, "role_name", "") != "restaurant":
+        return False
+    restaurant = getattr(order, "restaurant", None)
+    return bool(restaurant and restaurant.owner_user_id == viewer.id)
+
+
+def customer_context(order, viewer) -> dict:
+    """The IT 107 system fields, filtered by who is looking.
+
+    Permission model (handout protection 13 - the contact number is
+    confidential, so it is never handed out wholesale):
+
+    | field                | customer | kitchen | assigned rider | admin |
+    |----------------------|----------|---------|----------------|-------|
+    | allergies            | yes      | yes     | yes            | yes   |
+    | cuisine_preference   | yes      | yes     | no             | yes   |
+    | delivery_landmark    | yes      | no      | yes            | yes   |
+    | contact_number       | own      | masked  | FULL           | masked|
+
+    Only the rider actually carrying the bag gets a callable number; the
+    kitchen gets the allergy information (that is a food-safety matter) but
+    never the phone number.
+    """
+    is_customer = viewer is not None and viewer.id == order.user_id
+    is_admin = viewer is not None and getattr(viewer, "role_name", "") == "admin"
+    is_kitchen = _viewer_owns_restaurant(order, viewer)
+    is_rider = _viewer_is_assigned_rider(order, viewer)
+
+    allergies = None
+    if is_customer or is_admin or is_kitchen or is_rider:
+        allergies = order.customer_allergies
+
+    cuisine = None
+    if is_customer or is_admin or is_kitchen:
+        cuisine = order.customer_cuisine_preference
+
+    landmark = None
+    if is_customer or is_admin or is_rider:
+        landmark = order.customer_delivery_landmark
+
+    # The contact number is decrypted on demand - it is never stored in
+    # cleartext on the order row.
+    contact = None
+    contact_masked = False
+    customer = getattr(order, "customer", None)
+    if customer is not None:
+        plain = customer.phone
+        if getattr(customer, "phone_ciphertext", None):
+            try:
+                from .core.encryption import decrypt_field
+
+                plain = decrypt_field(customer.phone_ciphertext) or customer.phone
+            except ValueError:
+                plain = customer.phone
+        if plain:
+            if is_rider or is_customer:
+                contact = plain
+            else:
+                from .core.encryption import mask_phone
+
+                contact = mask_phone(plain)
+                contact_masked = True
+
+    return {
+        "allergies": allergies,
+        "cuisine_preference": cuisine,
+        "delivery_landmark": landmark,
+        "contact_number": contact,
+        "contact_masked": contact_masked,
+        # Who the viewer is, so the client can explain why a field is hidden.
+        "can_call_customer": bool(is_rider and contact),
+        "can_see_allergies": bool(allergies),
+    }
+
+
+def serialize_order(o, include_items: bool = True, viewer=None) -> dict:
     data = {
         "id": o.id,
         "user_id": o.user_id,
@@ -165,6 +258,8 @@ def serialize_order(o, include_items: bool = True) -> dict:
             "rider_id": o.delivery.rider_id,
             "rider_name": rider_user.full_name if rider_user else None,
         }
+    # The IT 107 system fields, filtered by who is asking.
+    data["customer_context"] = customer_context(o, viewer)
     return data
 
 

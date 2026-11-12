@@ -157,14 +157,18 @@ def list_menu_items(
 @router.get("/orders")
 def list_orders(
     request: Request,
-    _: User = Depends(admin_only),
+    admin: User = Depends(admin_only),
     db: Session = Depends(get_db),
     page_args: tuple[int, int] = Depends(pagination_params),
 ):
     args = {key: value for key, value in request.query_params.items()}
     page, per_page = page_args
     return paginate(
-        db, admin_service.orders_query(args), serialize_order, page, per_page
+        db,
+        admin_service.orders_query(args),
+        lambda o: serialize_order(o, viewer=admin),
+        page,
+        per_page,
     )
 
 
@@ -178,7 +182,7 @@ def update_order_status(
     order = admin_service.force_order_status(
         db, admin, order_id, payload.status, note=payload.note
     )
-    return {"order": serialize_order(order)}
+    return {"order": serialize_order(order, viewer=admin)}
 
 
 @router.delete("/orders/{order_id}")
@@ -200,7 +204,7 @@ def assign_rider(
 ):
     """Admin dispatch when no rider has claimed a ready order."""
     order = admin_service.assign_rider(db, admin, order_id, payload.rider_id)
-    return {"order": serialize_order(order)}
+    return {"order": serialize_order(order, viewer=admin)}
 
 
 # ---- riders ----------------------------------------------------------

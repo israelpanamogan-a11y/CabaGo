@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.exceptions import ApiError
+from ..core.validators import validate_landmark
 from ..db.models import Address, AppSetting, Barangay, Restaurant, User
 
 
@@ -53,6 +54,8 @@ def create_address(db: Session, user: User, data: dict) -> Address:
     values = dict(data)
     values["barangay"] = cabadbaran_barangay(db, values.get("barangay")).name
     values["city"] = "Cabadbaran City"
+    # The IT 107 Delivery Landmark for this address.
+    values["landmark"] = validate_landmark(values.get("landmark"))
     addr = Address(user_id=user.id, **values)
     if addr.is_default or not list_addresses(db, user):
         _set_default(db, addr, user)
@@ -69,6 +72,8 @@ def update_address(db: Session, user: User, address_id: int, data: dict) -> Addr
         values["barangay"] = cabadbaran_barangay(db, values["barangay"]).name
     if "city" in values:
         values["city"] = "Cabadbaran City"
+    if "landmark" in values:
+        values["landmark"] = validate_landmark(values["landmark"])
     if values.get("street") is not None and not str(values["street"]).strip():
         raise ApiError(
             400, "Street address can't be empty.", errors={"street": ["required"]}

@@ -132,6 +132,13 @@ class ProfileUpdateRequest(APIModel):
     email: EmailStr | None = None
     current_password: str | None = None
     new_password: str | None = Field(default=None, min_length=8, max_length=120)
+    # --- IT 107 system fields -------------------------------------------
+    # A customer's allergies change, so they must be able to correct them
+    # after registration. Past orders keep the snapshot they were made
+    # with.
+    cuisine_preference: str | None = Field(default=None, max_length=40)
+    allergies: str | None = Field(default=None, max_length=200)
+    delivery_landmark: str | None = Field(default=None, max_length=200)
 
 
 # ---------------------------------------------------------------------
@@ -144,6 +151,9 @@ class AddressCreateRequest(APIModel):
     apt: str | None = Field(default=None, max_length=120)
     barangay: str | None = Field(default=None, max_length=120)
     city: str = Field(default="Cabadbaran City", max_length=120)
+    #: The IT 107 "Delivery Landmark" - "near 7-Eleven", "beside the church".
+    #: Shown to the rider who delivers here.
+    landmark: str | None = Field(default=None, max_length=100)
     is_default: bool = False
 
 
@@ -153,6 +163,7 @@ class AddressUpdateRequest(APIModel):
     apt: str | None = Field(default=None, max_length=120)
     barangay: str | None = Field(default=None, max_length=120)
     city: str | None = Field(default=None, max_length=120)
+    landmark: str | None = Field(default=None, max_length=100)
     is_default: bool | None = None
 
 

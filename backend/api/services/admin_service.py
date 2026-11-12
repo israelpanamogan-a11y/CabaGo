@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import ApiError
 from ..db.models import (
@@ -203,7 +203,10 @@ def orders_query(args: dict):
         query = query.join(User, Order.user_id == User.id).where(
             or_(User.full_name.ilike(like), Order.customer_note.ilike(like))
         )
-    return query.order_by(Order.placed_at.desc(), Order.id.desc())
+    return query.options(
+        selectinload(Order.customer),
+        selectinload(Order.restaurant),
+    ).order_by(Order.placed_at.desc(), Order.id.desc())
 
 
 def delete_order(db: Session, admin_user: User, order_id: int) -> None:

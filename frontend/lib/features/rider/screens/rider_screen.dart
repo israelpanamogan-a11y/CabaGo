@@ -7,6 +7,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:google_fonts/google_fonts.dart";
+import "package:url_launcher/url_launcher.dart";
 
 import "../../../core/models/models.dart";
 import "../../../core/network/api_client.dart";
@@ -621,6 +622,31 @@ class _RiderOrderCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             fontSize: 12.5, color: AppColors.inkSoft)),
+                    // --- IT 107 system field: the delivery landmark ------
+                    // "near 7-Eleven" - the one detail that turns a vague
+                    // street into a findable place.
+                    if (order.customerContext.hasLandmark)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.place_rounded,
+                                size: 13, color: AppColors.brand),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                order.customerContext.deliveryLandmark!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brand),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -644,6 +670,13 @@ class _RiderOrderCard extends StatelessWidget {
                 decoration:
                     BoxDecoration(color: actionColor, shape: BoxShape.circle),
               ),
+              // --- IT 107 system field: the contact number ---------------
+              // Only the rider carrying this bag gets a callable number;
+              // the server sends everyone else a masked one.
+              if (order.customerContext.canCallCustomer) ...[
+                _CallCustomerButton(order: order),
+                const SizedBox(width: 10),
+              ],
               CabagoButton(
                 label: actionLabel,
                 small: true,
@@ -653,6 +686,57 @@ class _RiderOrderCard extends StatelessWidget {
           ),
         ],
       ),
+      ),
+    );
+  }
+}
+
+/// "Call customer" — dials the number the server decrypted for this rider.
+class _CallCustomerButton extends StatelessWidget {
+  const _CallCustomerButton({required this.order});
+
+  final OrderModel order;
+
+  @override
+  Widget build(BuildContext context) {
+    final number = order.customerContext.contactNumber;
+    if (number == null || number.isEmpty) return const SizedBox.shrink();
+
+    return GestureDetector(
+      onTap: () async {
+        final uri = Uri(scheme: "tel", path: number);
+        final messenger = ScaffoldMessenger.of(context);
+        final ok = await launchUrl(uri);
+        if (!ok && messenger.mounted) {
+          messenger.showSnackBar(SnackBar(
+            content: Text("Call $number from your phone.",
+                style: const TextStyle(fontSize: 13)),
+            backgroundColor: AppColors.ink,
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: AppColors.brandSoft,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.brandLine),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.call_rounded, size: 13, color: AppColors.brand),
+            const SizedBox(width: 5),
+            Text(
+              number,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.brand),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -267,4 +267,6 @@ def list_orders_query(db: Session, user: User, status: str | None = None):
         selectinload(Order.order_items),
         selectinload(Order.payment),
         selectinload(Order.delivery),
+        # The IT 107 system fields ride along with the customer record.
+        selectinload(Order.customer),
     ).order_by(Order.placed_at.desc(), Order.id.desc())

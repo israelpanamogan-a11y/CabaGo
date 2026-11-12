@@ -34,7 +34,9 @@ def my_orders(
 ):
     page, per_page = page_args
     query = order_service.list_orders_query(db, user, status)
-    return paginate(db, query, serialize_order, page, per_page)
+    return paginate(
+        db, query, lambda o: serialize_order(o, viewer=user), page, per_page
+    )
 
 
 @router.post("", status_code=201)
@@ -55,7 +57,7 @@ def checkout(
     )
     response.status_code = 201 if created else 200
     return {
-        "order": serialize_order(order),
+        "order": serialize_order(order, viewer=user),
         "timeline": order_service.order_timeline(order),
         "replayed": not created,
     }
@@ -69,7 +71,7 @@ def get_order(
 ):
     order = order_service.accessible_order(db, order_id, user)
     return {
-        "order": serialize_order(order),
+        "order": serialize_order(order, viewer=user),
         "timeline": order_service.order_timeline(order),
     }
 
@@ -100,7 +102,7 @@ def cancel_order(
     order = order_service.cancel_order(
         db, order, user, reason=payload.reason if payload else None
     )
-    return {"order": serialize_order(order)}
+    return {"order": serialize_order(order, viewer=user)}
 
 
 @router.post("/{order_id}/reorder")
@@ -143,7 +145,7 @@ def update_status(
         rider_rider_id=rider_rider_id,
     )
     return {
-        "order": serialize_order(order),
+        "order": serialize_order(order, viewer=user),
         "timeline": order_service.order_timeline(order),
     }
 

@@ -639,6 +639,16 @@ def update_profile(db: Session, user: User, data: dict) -> dict:
     if "full_name" in data and data["full_name"]:
         user.full_name = data["full_name"].strip()
 
+    # --- IT 107 system fields -------------------------------------------
+    # A customer's allergies can change, so they must be able to correct
+    # them. Past orders keep the snapshot they were made with.
+    if "cuisine_preference" in data:
+        user.cuisine_preference = validate_cuisine(data.get("cuisine_preference"))
+    if "allergies" in data:
+        user.allergies = validate_allergies(data.get("allergies"))
+    if "delivery_landmark" in data:
+        user.delivery_landmark = validate_landmark(data.get("delivery_landmark"))
+
     if "phone" in data:
         phone = normalize_phone(data.get("phone"))
         if phone:
