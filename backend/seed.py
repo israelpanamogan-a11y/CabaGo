@@ -41,7 +41,7 @@ CATEGORY_SET = [
 
 RESTAURANTS = [
     {   # ── matches the landing.html featured card ──
-        "name": "The Good Bowl", "cuisine": "healthy",
+        "name": "The Good Bowl", "cuisine": "Filipino",
         "tags": "Healthy · Bowls · Feel-good food",
         "description": "Feel-good bowls made with market-fresh ingredients.",
         "image_url": "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=60",
@@ -50,7 +50,7 @@ RESTAURANTS = [
         "delivery_time_max": 30, "category_name": "healthy", "is_featured": True,
     },
     {
-        "name": "Bun & Beyond", "cuisine": "burgers",
+        "name": "Bun & Beyond", "cuisine": "American",
         "tags": "American · Burgers · Comfort food",
         "description": "Smashed patties and crinkle fries, stacked high.",
         "image_url": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=800&q=60",
@@ -59,7 +59,7 @@ RESTAURANTS = [
         "delivery_time_max": 25, "category_name": "burgers", "is_featured": True,
     },
     {
-        "name": "Plazza Kitchen", "cuisine": "pizza",
+        "name": "Plazza Kitchen", "cuisine": "Italian",
         "tags": "Italian · Wood-fired Pizza · Pasta",
         "description": "Neapolitan pies straight from a wood-fired oven.",
         "image_url": "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=800&q=60",
@@ -68,7 +68,7 @@ RESTAURANTS = [
         "delivery_time_max": 35, "category_name": "pizza", "is_featured": True,
     },
     {
-        "name": "Kaon sa Cabadbaran", "cuisine": "asian",
+        "name": "Kaon sa Cabadbaran", "cuisine": "Filipino",
         "tags": "Filipino · BBQ · Silog Plates",
         "description": "Homegrown Caraga flavors: pork BBQ, silog plates, and halo-halo.",
         "image_url": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=60",
@@ -77,7 +77,7 @@ RESTAURANTS = [
         "delivery_time_max": 35, "category_name": "asian", "is_featured": False,
     },
     {
-        "name": "Cabadbaran Sweet Spot", "cuisine": "desserts",
+        "name": "Cabadbaran Sweet Spot", "cuisine": "Filipino",
         "tags": "Desserts · Milk tea · Cakes",
         "description": "Sweet liveable desserts: leche flan cakes, milk tea, and kakanin.",
         "image_url": "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=800&q=60",
@@ -152,6 +152,18 @@ ACCOUNTS = [
 #: They are the same for every demo account so the recovery flow can be
 #: shown live without memorising four different sets.
 DEMO_ANSWERS = ("Rizal Street", "Sinigang", "Maria Santos")
+
+#: The IT 107 system-defined fields for the demo customer, so the demo can
+#: show what they are for: the kitchen sees the allergy warning, the rider
+#: gets the landmark and the phone number, and Discover leads with
+#: Filipino kitchens.
+DEMO_SYSTEM_FIELDS = {
+    "customer@cabago.ph": {
+        "cuisine_preference": "Filipino",
+        "allergies": "Shellfish, Peanuts",
+        "delivery_landmark": "near 7-Eleven",
+    },
+}
 
 
 def seed_database(with_demo_orders: bool = False) -> None:
@@ -247,6 +259,7 @@ def _seed_accounts(db):
             # it needs a seeded-length username, a verified email and the
             # three authentication answers.
             _backfill_security(db, user, username, phone, password)
+            _backfill_address_landmark(db, user, email)
             continue
         user = User(
             full_name=full_name,
@@ -264,6 +277,8 @@ def _seed_accounts(db):
             # Demo accounts are pre-verified so they can sign in.
             email_verified_at=utcnow(),
             privacy_consent_at=utcnow(),
+            # The IT 107 system fields, for the demo customer.
+            **DEMO_SYSTEM_FIELDS.get(email, {}),
         )
         db.add(user)
         db.commit()
@@ -274,7 +289,11 @@ def _seed_accounts(db):
             db.add(Address(
                 user=user, label="Home", street="M.R. Palma Street",
                 apt="Purok 2", barangay="Poblacion 2",
-                city="Cabadbaran City", is_default=True))
+                city="Cabadbaran City",
+                # The IT 107 Delivery Landmark for this address.
+                landmark=DEMO_SYSTEM_FIELDS.get(email, {}).get(
+                    "delivery_landmark"),
+                is_default=True))
         elif role_name == "rider":
             db.add(Rider(user_id=user.id, vehicle=extra["vehicle"],
                          plate_number=extra["plate_number"]))
@@ -282,6 +301,23 @@ def _seed_accounts(db):
             restaurant = db.scalar(select(Restaurant).where(
                 Restaurant.name == extra["restaurant_name"]))
             restaurant.owner_user_id = user.id
+        db.commit()
+
+
+def _backfill_address_landmark(db, user, email):
+    """Put the demo landmark on the demo customer's saved address.
+
+    The address is where the rider looks, so this is what makes the
+    landmark reach them on a live order.
+    """
+    landmark = DEMO_SYSTEM_FIELDS.get(email, {}).get("delivery_landmark")
+    if not landmark:
+        return
+    addresses = db.scalars(
+        select(Address).where(Address.user_id == user.id)
+    ).all()
+    if addresses and not any(a.landmark for a in addresses):
+        addresses[0].landmark = landmark
         db.commit()
 
 
@@ -328,6 +364,11 @@ def _backfill_security(db, user, username, phone, password):
         user.phone_index = blind_index(phone)
         user.phone = mask_phone(phone)
         changed = True
+    # The IT 107 system fields for the demo customer.
+    for field, value in DEMO_SYSTEM_FIELDS.get(user.email, {}).items():
+        if getattr(user, field, None) != value:
+            setattr(user, field, value)
+            changed = True
     if changed:
         db.commit()
     _save_demo_answers(db, user)

@@ -26,10 +26,18 @@ def list_restaurants(args: dict):
         )
 
     # The IT 107 "Cuisine Preference" - the customer said they like
-    # Filipino, so the feed can lead with Filipino kitchens.
+    # Filipino, so the feed can lead with Filipino kitchens. The tags
+    # carry the cuisine too ("Filipino - BBQ - Silog Plates"), so a
+    # preference never comes up empty just because the kitchen files it
+    # under a different label.
     cuisine = (args.get("cuisine") or "").strip()
     if cuisine:
-        query = query.where(Restaurant.cuisine.ilike(cuisine))
+        query = query.where(
+            or_(
+                Restaurant.cuisine.ilike(cuisine),
+                Restaurant.tags.ilike(f"%{cuisine}%"),
+            )
+        )
 
     category = args.get("category")
     if category:
