@@ -28,13 +28,12 @@ pagination = Depends(pagination_params)
 @router.get("")
 def my_orders(
     status: str | None = Query(default=None),
-    q: str | None = Query(default=None, description="Search by order id or restaurant name."),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     page_args: tuple[int, int] = Depends(pagination_params),
 ):
     page, per_page = page_args
-    query = order_service.list_orders_query(db, user, status, q)
+    query = order_service.list_orders_query(db, user, status)
     return paginate(db, query, serialize_order, page, per_page)
 
 

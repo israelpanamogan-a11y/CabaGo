@@ -1,7 +1,7 @@
 """Order lifecycle: transitions, timelines, ownership, cancellation."""
 from __future__ import annotations
 
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import ApiError
@@ -239,14 +239,8 @@ def accessible_order(db: Session, order_id: int, user: User) -> Order:
     return order
 
 
-def list_orders_query(
-    db: Session, user: User, status: str | None = None, q: str | None = None
-):
-    """Role-scoped order list (no cross-role leaks).
-
-    ``q`` searches the order reference and the restaurant name, so the
-    customer can find "my orders" by either.
-    """
+def list_orders_query(db: Session, user: User, status: str | None = None):
+    """Role-scoped order list (no cross-role leaks)."""
     query = select(Order)
 
     if user.role_name == "admin":
@@ -266,16 +260,6 @@ def list_orders_query(
 
     if status:
         query = query.where(Order.status == status)
-
-    if q and q.strip():
-        needle = f"%{q.strip()}%"
-        query = query.outerjoin(Restaurant, Restaurant.id == Order.restaurant_id).where(
-            or_(
-                Order.id == int(q) if q.strip().isdigit() else False,
-                Restaurant.name.ilike(needle),
-                cast(Order.id, String).ilike(needle),
-            )
-        )
 
     return query.options(
         selectinload(Order.restaurant),
