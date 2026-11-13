@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     jwt_issuer: str = "cabago"
     login_rate_limit_attempts: int = 10
     login_rate_limit_window_seconds: int = 300
+    #: bcrypt cost factor. 12 is the safe default; the test suite drops
+    #: it to 4 (BCRYPT_ROUNDS) so 114 tests do not spend 15 minutes
+    #: hashing passwords.
+    bcrypt_rounds: int = 12
 
     # --- cors ---
     # Comma-separated. Flutter web dev server ports are listed explicitly

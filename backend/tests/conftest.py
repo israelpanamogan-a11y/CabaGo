@@ -8,6 +8,11 @@ from __future__ import annotations
 import os
 
 os.environ.setdefault("MAINTENANCE_INTERVAL_SECONDS", "0")
+# bcrypt's cost factor is a brute-force defence, not a correctness
+# property. The suite hashes ~30 passwords per test, so at the production
+# cost (12) the run takes ~15 minutes. Four rounds keeps the same API
+# and the same hashes - just cheap.
+os.environ.setdefault("BCRYPT_ROUNDS", "4")
 
 import pytest
 from fastapi.testclient import TestClient

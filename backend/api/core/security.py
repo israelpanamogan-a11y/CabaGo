@@ -21,7 +21,16 @@ REFRESH = "refresh"
 
 # ---- passwords -------------------------------------------------------
 def hash_password(plain: str) -> str:
-    return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    """bcrypt hash. The cost factor comes from the settings (12).
+
+    The tests lower it (BCRYPT_ROUNDS=4) - the cost factor is a
+    brute-force defence, not a correctness property, so the suite does
+    not need to pay for it 3 000 times over.
+    """
+    return bcrypt.hashpw(
+        plain.encode("utf-8"),
+        bcrypt.gensalt(rounds=get_settings().bcrypt_rounds),
+    ).decode("utf-8")
 
 
 def verify_password(plain: str, hashed: str | None) -> bool:
