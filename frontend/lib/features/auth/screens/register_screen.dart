@@ -172,6 +172,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final devCodeEmail = auth.valueOrNull?.devCodeEmail;
     // The server owns the resend cooldown.
     final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
+    // ...and the expiry, so the label under the field is always true.
+    final expiresInMinutes = auth.valueOrNull?.expiresInMinutes ?? 1;
 
     final panel = Column(
       children: [
@@ -584,8 +586,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       ] else ...[
                         OtpField(
                           controller: _otp,
-                          helper:
-                              "The code expires in 1 minute. Check your inbox.",
+                          helper: "The code expires in $expiresInMinutes "
+                              "minute${expiresInMinutes == 1 ? "" : "s"}. "
+                              "Check your inbox.",
                           onCompleted: (_) => _verify(),
                         ),
                         const SizedBox(height: 10),

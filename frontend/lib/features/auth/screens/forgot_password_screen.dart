@@ -128,6 +128,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final devCodeEmail = auth.valueOrNull?.devCodeEmail;
     // The server owns the resend cooldown.
     final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
+    // ...and the expiry, so the label under the field is always true.
+    final expiresInMinutes = auth.valueOrNull?.expiresInMinutes ?? 1;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -262,7 +264,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                     ] else ...[
                       OtpField(
                         controller: _otp,
-                        helper: "The code expires in 1 minute.",
+                        helper: "The code expires in $expiresInMinutes "
+                            "minute${expiresInMinutes == 1 ? "" : "s"}.",
                       ),
                       const SizedBox(height: 10),
                       // The code only lives for a minute, so the customer

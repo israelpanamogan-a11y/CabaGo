@@ -19,6 +19,7 @@ class AuthState {
     this.devCode,
     this.devCodeEmail,
     this.retryAfterSeconds = 60,
+    this.expiresInMinutes = 1,
   });
 
   final AuthPhase phase;
@@ -44,6 +45,10 @@ class AuthState {
   /// can never disagree with the server.
   final int retryAfterSeconds;
 
+  /// How long the code stays usable, in minutes. The server owns this
+  /// too, so the label under the field always tells the truth.
+  final int expiresInMinutes;
+
   AuthState copyWith({
     AuthPhase? phase,
     AppUser? user,
@@ -54,6 +59,7 @@ class AuthState {
     String? devCode,
     String? devCodeEmail,
     int? retryAfterSeconds,
+    int? expiresInMinutes,
   }) =>
       AuthState(
         phase: phase ?? this.phase,
@@ -64,6 +70,7 @@ class AuthState {
         devCode: devCode ?? this.devCode,
         devCodeEmail: devCodeEmail ?? this.devCodeEmail,
         retryAfterSeconds: retryAfterSeconds ?? this.retryAfterSeconds,
+        expiresInMinutes: expiresInMinutes ?? this.expiresInMinutes,
       );
 }
 
@@ -118,6 +125,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           devCodeEmail: result["email"] as String?,
           retryAfterSeconds:
               (result["retry_after_seconds"] as num?)?.toInt() ?? 60,
+          expiresInMinutes:
+              (result["expires_in_minutes"] as num?)?.toInt() ?? 1,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -181,6 +190,9 @@ class AuthController extends AsyncNotifier<AuthState> {
         devCodeEmail: result?["email"] as String? ?? previous.devCodeEmail,
         retryAfterSeconds:
             (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
+        expiresInMinutes:
+            (result?["expires_in_minutes"] as num?)?.toInt() ??
+                previous.expiresInMinutes,
         clearError: true,
       ));
     } on ApiException catch (e) {
@@ -204,6 +216,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           devCodeEmail: result?["email"] as String?,
           retryAfterSeconds:
               (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
+          expiresInMinutes:
+              (result?["expires_in_minutes"] as num?)?.toInt() ?? 1,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -265,6 +279,8 @@ class AuthController extends AsyncNotifier<AuthState> {
           devCodeEmail: result?["email"] as String?,
           retryAfterSeconds:
               (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
+          expiresInMinutes:
+              (result?["expires_in_minutes"] as num?)?.toInt() ?? 1,
         );
       } on ApiException catch (e) {
         return AuthState(

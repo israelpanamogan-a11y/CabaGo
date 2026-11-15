@@ -38,6 +38,19 @@ class AuthRepository {
       options: Options(responseType: ResponseType.bytes),
     );
     final id = response.headers.value("x-captcha-id") ?? "";
+    if (id.isEmpty) {
+      // A browser can only read a response header the server exposes. If
+      // the id is missing, the server never got the header (or the CORS
+      // setup hides it) and every log-in would be refused with "Captcha
+      // is required." - so say what is actually wrong instead.
+      throw ApiException(
+        0,
+        "The CAPTCHA could not be loaded. Check that the API exposes the "
+        "X-Captcha-Id header.",
+        const {},
+        "CAPTCHA_UNAVAILABLE",
+      );
+    }
     return CaptchaChallenge(id: id, imageBytes: response.data ?? const []);
   }
 

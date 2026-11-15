@@ -63,7 +63,12 @@ def create_app() -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        # The browser can only read a response header the server exposes.
+        # X-Captcha-Id carries the id of the CAPTCHA the server is holding
+        # the answer for - without it the Flutter client has nothing to
+        # send back and every log-in is refused with "Captcha is
+        # required.".
+        expose_headers=["X-Request-ID", "X-Captcha-Id"],
         max_age=86400,
     )
 

@@ -18,10 +18,20 @@ import "../../../core/theme/app_tokens.dart";
 
 /// The current CAPTCHA challenge (id + image) for a form.
 class CaptchaState {
-  const CaptchaState({required this.id, required this.imageBytes});
+  const CaptchaState({
+    required this.id,
+    required this.imageBytes,
+    this.error,
+  });
 
   final String id;
   final List<int> imageBytes;
+
+  /// Why no challenge could be loaded. Shown instead of the image, so a
+  /// broken CAPTCHA never fails silently.
+  final String? error;
+
+  bool get isBroken => error != null;
 }
 
 class CaptchaController extends StateNotifier<CaptchaState?> {
@@ -40,8 +50,16 @@ class CaptchaController extends StateNotifier<CaptchaState?> {
         id: challenge.id,
         imageBytes: challenge.imageBytes,
       );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      state = CaptchaState(id: "", imageBytes: const [], error: e.message);
     } catch (_) {
-      // Offline: leave the previous image in place.
+      if (!mounted) return;
+      state = const CaptchaState(
+        id: "",
+        imageBytes: [],
+        error: "Couldn't reach the server for a CAPTCHA.",
+      );
     }
   }
 }
@@ -71,11 +89,20 @@ class CaptchaImage extends ConsumerWidget {
             border: Border.all(color: AppColors.line),
           ),
           child: (challenge == null || challenge.imageBytes.isEmpty)
-              ? const Center(
-                  child: SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      challenge?.error ?? "",
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10.5,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.errorInk),
+                    ),
                   ),
                 )
               : Image.memory(

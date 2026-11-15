@@ -33,6 +33,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscure = true;
   bool _stepTwo = false;
 
+  /// Why the CAPTCHA could not be used (shown instead of failing silently).
+  String? _captchaError;
+
   @override
   void dispose() {
     _username.dispose();
@@ -46,7 +49,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     ref.read(authControllerProvider.notifier).clearError();
     if (!_formKey.currentState!.validate()) return;
     final challenge = ref.read(captchaControllerProvider);
-    if (challenge == null) return;
+    if (challenge == null || challenge.isBroken || challenge.id.isEmpty) {
+      // Never fail silently: say why the CAPTCHA could not be used.
+      setState(() => _captchaError = challenge?.error ??
+          "The CAPTCHA did not load. Check that the API is running.");
+      return;
+    }
+    setState(() => _captchaError = null);
     final ok = await ref.read(authControllerProvider.notifier).loginWithPassword(
           username: _username.text.trim(),
           password: _password.text,
@@ -95,6 +104,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     // The server owns the cooldown, so the countdown matches the rule it
     // actually enforces.
     final retryAfterSeconds = auth.valueOrNull?.retryAfterSeconds ?? 60;
+    // ...and the expiry, so the label under the field is always true.
+    final expiresInMinutes = auth.valueOrNull?.expiresInMinutes ?? 1;
 
     final panel = Column(
       children: [
@@ -167,6 +178,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         AuthErrorBanner(message: error),
                         const SizedBox(height: 16),
                       ],
+                      if (_captchaError != null) ...[
+                        AuthErrorBanner(message: _captchaError!),
+                        const SizedBox(height: 16),
+                      ],
                       if (!_stepTwo) ...[
                         AuthField(
                           controller: _username,
@@ -229,8 +244,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ] else ...[
                         OtpField(
                           controller: _otp,
-                          helper:
-                              "The code expires in 4 minutes. Check your inbox.",
+                          helper: "The code expires in $expiresInMinutes "
+                              "minute${expiresInMinutes == 1 ? "" : "s"}. "
+                              "Check your inbox.",
                           onCompleted: (_) => _submitOtp(),
                         ),
                         const SizedBox(height: 10),
