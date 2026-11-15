@@ -25,6 +25,10 @@ class FakeAdapter implements HttpClientAdapter {
   final Map<String, _Canned> _canned = {};
   final List<String> calls = [];
 
+  /// Pretend the server does not expose the CAPTCHA id (the CORS mistake
+  /// that made log-in impossible in a browser).
+  bool hideCaptchaId = false;
+
   void can(String method, String path, Object body,
       {int statusCode = 200}) {
     _canned["$method $path"] = _Canned(body, statusCode: statusCode);
@@ -44,7 +48,9 @@ class FakeAdapter implements HttpClientAdapter {
         200,
         headers: {
           "content-type": ["image/png"],
-          "x-captcha-id": ["test-captcha-id"],
+          // A browser can only read this header if the server exposes it.
+          // With the header missing the client must refuse to log in.
+          if (!hideCaptchaId) "x-captcha-id": ["test-captcha-id"],
         },
       );
     }
@@ -99,7 +105,8 @@ void main() {
     fake.can("POST", "/auth/login", {
       "otp_required": true,
       "email": "c***r@cabago.ph",
-      "expires_in_minutes": 4,
+      "expires_in_minutes": 1,
+      "retry_after_seconds": 60,
       "dev_code": "123456",
     });
     fake.can("POST", "/auth/login/verify", {
@@ -163,6 +170,9 @@ void main() {
     // cooldown, so the screen counts it down.
     expect(find.text("Resend in 60s"), findsOneWidget);
     expect(find.text("Resend code"), findsNothing);
+    // The expiry label comes from the server, so it never says "4".
+    expect(find.textContaining("expires in 1 minute"), findsOneWidget);
+    expect(find.textContaining("4 minute"), findsNothing);
 
     // The server echoed the code back (no mail server configured), so the
     // screen shows it instead of pretending an email arrived.
@@ -262,8 +272,58 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets("registration screen sends every core and system field",
+  testWidgets("a CAPTCHA without an id is refused, not silently ignored",
       (WidgetTester tester) async {
+    final fake = FakeAdapter()..hideCaptchaId = true;
+    ApiClient.instance.dio.httpClientAdapter = fake;
+    ApiClient.instance.dio.transformer = SyncTransformer();
+    fake.can("POST", "/auth/login", {
+      "otp_required": true,
+      "email": "c***r@cabago.ph",
+      "expires_in_minutes": 1,
+      "dev_code": "123456",
+    });
+
+    final container = ProviderContainer();
+    final router = container.read(routerProvider);
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        parent: container,
+        child: MaterialApp.router(
+          routerDelegate: router.routerDelegate,
+          routeInformationParser: router.routeInformationParser,
+          routeInformationProvider: router.routeInformationProvider,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    router.go("/login");
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "you@cabago.ph"), "customer01");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Your password"), "Customer123");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Type the code"), "ABCDE");
+    await tester.tap(find.text("Log in"));
+    await tester.pumpAndSettle();
+
+    // The screen says what is wrong instead of doing nothing...
+    expect(find.textContaining("X-Captcha-Id"), findsWidgets);
+    // ...and no log-in attempt was made.
+    expect(fake.calls.contains("POST /auth/login"), isFalse);
+
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets("registration screen sends every core and system field",      (WidgetTester tester) async {
     final fake = FakeAdapter();
     ApiClient.instance.dio.httpClientAdapter = fake;
     ApiClient.instance.dio.transformer = SyncTransformer();
