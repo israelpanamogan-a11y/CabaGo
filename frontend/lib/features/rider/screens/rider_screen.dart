@@ -21,6 +21,7 @@ import "../../../features/auth/auth_controller.dart";
 import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/portal_shell.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -44,6 +45,10 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   bool _loading = true;
   String? _error;
 
+  /// The header search box.
+  final _searchCtl = TextEditingController();
+  String _search = "";
+
   /// Pickups board stays live: polls every 8 s (paused while the tab is
   /// hidden). Available + claimed boards refresh together so claiming moves
   /// a card across without a manual refresh.
@@ -65,6 +70,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   @override
   void dispose() {
     _poller.stop();
+    _searchCtl.dispose();
     super.dispose();
   }
 
@@ -232,12 +238,13 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
           behavior: SnackBarBehavior.floating,
         ));
       }
+      final deliveries = [
+        for (final e in claimed["items"] as List? ?? const [])
+          OrderModel.fromMap((e as Map).cast<String, dynamic>()),
+      ];
       setState(() {
         _available = freshPool;
-        _deliveries = [
-          for (final e in claimed["items"] as List? ?? const [])
-            OrderModel.fromMap((e as Map).cast<String, dynamic>()),
-        ];
+        _deliveries = deliveries;
       });
     } catch (e) {
       if (silent) return; // keep the boards as-is; next tick retries
@@ -302,354 +309,323 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
+    final fullName = user?.fullName ?? "Rider";
+    final firstName = user?.firstName ?? "rider";
+    final initial =
+        fullName.isEmpty ? "R" : fullName.characters.first.toUpperCase();
 
     return Scaffold(
       backgroundColor: AppColors.cream,
-      appBar: AppBar(
-        backgroundColor: AppColors.cream,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: const Padding(
-          padding: EdgeInsets.all(10),
-          child: BrandMark(fontSize: 14),
-        ),
-        leadingWidth: 150,
-        title: const SizedBox.shrink(),
-        actions: [
-          // §6.2 bell — rider portal
-          const NotificationsBell(accent: AppColors.accentRider),
-          const SizedBox(width: 4),
-          TextButton(
-              onPressed: () async {
-                await ref.read(authControllerProvider.notifier).logout();
-                if (context.mounted) context.go("/");
-              },
-              child: Text("Log out",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted))),
-        ],
-      ),
-      body: _loading
-          ? const Padding(
-              padding: EdgeInsets.all(24),
-              child: Shimmer(child: ListRowsSkeleton(rows: 5)),
-            )
-          : _error != null
-              ? Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: ErrorView(error: _error!, onRetry: () => _reload()),
-                )
-              : Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 820),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 40),
-                      children: [
-                        // ---- stats band -------------------------------
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                      "Hey ${user?.firstName ?? "rider"}, moped's warm.",
-                                      style: const TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: -0.02)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                      "Every delivered order puts ₱ in your pocket.",
-                                      style: const TextStyle(
-                                          fontSize: 13.5,
-                                          color: AppColors.muted)),
-                                ],
-                              ),
-                            ),
-                            ElevatedButton.icon(
-                              onPressed: _reload,
-                              icon: const Icon(Icons.refresh_rounded,
-                                  size: 16),
-                              label: const Text("Refresh",
-                                  style: TextStyle(fontSize: 13)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: AppColors.ink,
-                                elevation: 0,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _StatCard(
-                                  icon: Icons.local_shipping_rounded,
-                                  label: "Total deliveries",
-                                  value:
-                                      "${_stats?.totalDeliveries ?? 0}"),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: _StatCard(
-                                  icon: Icons.payments_rounded,
-                                  label: "Earnings",
-                                  value: pesoCompact(
-                                      _stats?.earnings ?? 0)),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: _editVehicle,
-                                child: _StatCard(
-                                  icon: Icons.moped_rounded,
-                                  label: "Vehicle",
-                                  value: _vehicle ?? "—",
-                                  hint: _plate == null || _plate!.isEmpty
-                                      ? null
-                                      : "Plate $_plate",
-                                  action: "Edit",
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        // ---- cash to remit (P2) -------------------------
-                        // COD cash the rider collected but has not handed
-                        // over yet. Without this the stat card said "6
-                        // deliveries" and nothing said what to do with the
-                        // money in their pocket.
-                        if ((_stats?.cashToRemit ?? 0) > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 14),
-                              decoration: BoxDecoration(
-                                color: AppColors.brandSoft,
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.card),
-                                border: Border.all(color: AppColors.brandLine),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 38,
-                                    height: 38,
-                                    decoration: const BoxDecoration(
-                                        color: Colors.white,
-                                        shape: BoxShape.circle),
-                                    child: const Icon(Icons.savings_rounded,
-                                        size: 18, color: AppColors.brand),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          "${peso(_stats?.cashToRemit ?? 0)} to hand over",
-                                          style: const TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w800),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          "Cash you collected on delivery. "
-                                          "Hand it to the admin to close the loop.",
-                                          style: const TextStyle(
-                                              fontSize: 12.5,
-                                              color: AppColors.inkSoft,
-                                              height: 1.4),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  CabagoButton(
-                                    label: "Hand over",
-                                    small: true,
-                                    onPressed: _remitCash,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        // ---- online / offline toggle -------------------
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(AppRadius.card),
-                            border: Border.all(
-                              color: _isAvailable
-                                  ? AppColors.successInk
-                                  : AppColors.line,
-                            ),
-                            boxShadow: AppShadows.soft,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: _isAvailable
-                                      ? AppColors.successInk
-                                      : AppColors.muted,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  _isAvailable
-                                      ? "Online — visible on the pickup board"
-                                      : "Offline — you won't see new pickups",
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: _isAvailable
-                                          ? AppColors.ink
-                                          : AppColors.muted),
-                                ),
-                              ),
-                              Switch.adaptive(
-                                value: _isAvailable,
-                                activeTrackColor: AppColors.successInk,
-                                onChanged: _toggleAvailability,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!_isAvailable) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.card),
-                              border: Border.all(color: AppColors.line),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.snooze_rounded,
-                                    size: 16, color: AppColors.muted),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    "Claiming is disabled while you're offline. "
-                                    "Existing deliveries stay on your board.",
-                                    style: TextStyle(
-                                        fontSize: 12.5, color: AppColors.muted),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 22),
-                        // ---- tabs --------------------------------------
-                        Row(
-                          children: [
-                            for (final (key, label) in const [
-                              ("available", "Available pickups"),
-                              ("mine", "My deliveries"),
-                              ("history", "History"),
-                            ])
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => setState(() => _tab = key),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: _tab == key
-                                          ? AppColors.brand
-                                          : Colors.white,
-                                      borderRadius:
-                                          BorderRadius.horizontal(
-                                        left: Radius.circular(
-                                            key == "available" ? 14 : 0),
-                                        right: Radius.circular(
-                                            key == "history" ? 14 : 0),
-                                      ),
-                                      border:
-                                          Border.all(color: AppColors.line),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Flexible(
-                                          child: Text(label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: _tab == key
-                                                      ? Colors.white
-                                                      : AppColors.inkSoft)),
-                                        ),
-                                        if (key == "available" &&
-                                            _available.isNotEmpty) ...[
-                                          const SizedBox(width: 6),
-                                          Container(
-                                            padding: const EdgeInsets
-                                                .symmetric(
-                                                horizontal: 7, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: _tab == key
-                                                  ? Colors.white
-                                                  : AppColors.brand,
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                            child: Text(
-                                              "${_available.length}",
-                                              style: TextStyle(
-                                                fontSize: 10.5,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth > AppBreakpoints.tablet;
+          return Row(
+            children: [
+              if (wide) _rail(),
+              Expanded(
+                child: Column(
+                  children: [
+                    _topBar(fullName, firstName, initial),
+                    Expanded(
+                      child: _loading
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Shimmer(child: ListRowsSkeleton(rows: 5)),
+                            )
+                          : _error != null
+                              ? Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: ErrorView(
+                                      error: _error!, onRetry: () => _reload()),
+                                )
+                              : SingleChildScrollView(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(28, 24, 28, 44),
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                          maxWidth: 980),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          PortalEyebrow(
+                                              "Hey $firstName, moped's warm."),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            _pageTitle,
+                                            style: const TextStyle(
+                                                fontSize: 32,
                                                 fontWeight: FontWeight.w800,
-                                                color: _tab == key
-                                                    ? AppColors.brand
-                                                    : Colors.white,
+                                                letterSpacing: -0.025),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            _pageSubtitle,
+                                            style: const TextStyle(
+                                                fontSize: 13.5,
+                                                color: AppColors.muted),
+                                          ),
+                                          const SizedBox(height: 20),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: PortalStatCard(
+                                                  icon: Icons
+                                                      .local_shipping_rounded,
+                                                  value:
+                                                      "${_stats?.totalDeliveries ?? 0}",
+                                                  label: "Total deliveries",
+                                                  sub: "All time",
+                                                ),
                                               ),
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                child: PortalStatCard(
+                                                  icon: Icons.payments_rounded,
+                                                  value: pesoCompact(
+                                                      _stats?.earnings ?? 0),
+                                                  label: "Earnings",
+                                                  sub: "From delivered orders",
+                                                ),
+                                              ),
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                child: GestureDetector(
+                                                  onTap: _editVehicle,
+                                                  child: PortalStatCard(
+                                                    icon: Icons.moped_rounded,
+                                                    value: _vehicle ?? "—",
+                                                    label: "Vehicle",
+                                                    sub: _plate == null ||
+                                                            _plate!.isEmpty
+                                                        ? "Tap to edit"
+                                                        : "Plate $_plate",
+                                                    action: "Edit",
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 18),
+                                          // ---- cash to remit (P2) -----------
+                                          if ((_stats?.cashToRemit ?? 0) > 0)
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.only(bottom: 14),
+                                              child: _CashToRemitBand(
+                                                amount: _stats!.cashToRemit!,
+                                                onRemit: _remitCash,
+                                              ),
+                                            ),
+                                          // ---- tabs ----------------------
+                                          PortalTabPills(
+                                            current: _tab,
+                                            onSelect: (key) =>
+                                                setState(() => _tab = key),
+                                            tabs: [
+                                              ("available", "Available pickups",
+                                                  _available.length),
+                                              ("mine", "My deliveries",
+                                                  _deliveries.length),
+                                              ("history", "History",
+                                                  _history.length),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 18),
+                                          TabFadeSlide(
+                                            tabKey: _tab,
+                                            child: Column(
+                                              children: [
+                                                ..._buildTabBody(),
+                                              ],
                                             ),
                                           ),
                                         ],
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 18),
-                        TabFadeSlide(
-                          tabKey: _tab,
-                          child: Column(
-                            children: [
-                              ..._buildTabBody(),
-                            ],
-                          ),
-                        ),
-                      ],
                     ),
-                  ),
+                  ],
                 ),
+              ),
+            ],
+          );
+        },
+      ),
     );
+  }
+
+  /// The page name in the breadcrumb.
+  String get _pageTitle {
+    switch (_tab) {
+      case "mine":
+        return "My deliveries";
+      case "history":
+        return "Finished deliveries";
+      default:
+        return "Pickup board";
+    }
+  }
+
+  String get _pageSubtitle {
+    switch (_tab) {
+      case "mine":
+        return "The bags you are carrying right now.";
+      case "history":
+        return "Once you mark a delivery as done it lands here.";
+      default:
+        return "Every delivered order puts \u20b1 in your pocket.";
+    }
+  }
+
+  /// The dark rail on the left (desktop only).
+  Widget _rail() {
+    final user = ref.watch(currentUserProvider);
+    final fullName = user?.fullName ?? "Rider";
+    return PortalSidebar(
+      portalLabel: "Rider portal",
+      dotColor: AppColors.accentRider,
+      current: _tab,
+      identityName: fullName,
+      identitySub: _vehicle == null
+          ? null
+          : (_plate == null || _plate!.isEmpty
+              ? _vehicle
+              : "$_vehicle \u00b7 $_plate"),
+      identityInitial:
+          fullName.isEmpty ? "R" : fullName.characters.first.toUpperCase(),
+      identityColor: AppColors.accentRider,
+      items: [
+        PortalNavItem(
+          key: "available",
+          label: "Pickup board",
+          icon: Icons.inbox_rounded,
+          badge: _available.isEmpty ? null : "${_available.length}",
+        ),
+        PortalNavItem(
+          key: "mine",
+          label: "My deliveries",
+          icon: Icons.local_shipping_rounded,
+          badge: _deliveries.isEmpty ? null : "${_deliveries.length}",
+        ),
+        const PortalNavItem(
+          key: "history",
+          label: "History",
+          icon: Icons.history_rounded,
+        ),
+      ],
+      onSelect: (key) => setState(() => _tab = key),
+      bottom: _onlineCard(),
+    );
+  }
+
+  /// The "Online / Available" card at the bottom of the rail.
+  Widget _onlineCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .06),
+        borderRadius: BorderRadius.circular(AppRadius.field),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _isAvailable ? "Online" : "Offline",
+            style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _isAvailable
+                ? "Visible on the pickup board"
+                : "Hidden from the pickup board",
+            style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.darkText.withValues(alpha: .62)),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(
+                _isAvailable ? "Available" : "Unavailable",
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkText.withValues(alpha: .8)),
+              ),
+              const Spacer(),
+              Switch.adaptive(
+                value: _isAvailable,
+                activeColor: AppColors.successInk,
+                onChanged: _toggleAvailability,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The breadcrumb header.
+  Widget _topBar(String fullName, String firstName, String initial) {
+    return PortalTopBar(
+      portal: "Rider portal",
+      current: _pageTitle,
+      searchHint: "Search orders, restaurants, addresses",
+      searchController: _searchCtl,
+      onSearch: (v) => setState(() => _search = v.trim().toLowerCase()),
+      onClearSearch: () {
+        _searchCtl.clear();
+        setState(() => _search = "");
+      },
+      identityName: fullName,
+      identityInitial: initial,
+      identityColor: AppColors.accentRider,
+      trailing: _refreshButton(),
+    );
+  }
+
+  Widget _refreshButton() {
+    return GestureDetector(
+      onTap: _reload,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.refresh_rounded, size: 15, color: AppColors.ink),
+            SizedBox(width: 6),
+            Text("Refresh",
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Does this order match the header search box?
+  bool _matches(OrderModel order) {
+    if (_search.isEmpty) return true;
+    final haystack = [
+      order.restaurantName,
+      order.address?.oneLine ?? "",
+      order.address?.landmark ?? "",
+      order.customerContext.deliveryLandmark ?? "",
+      order.id.toString(),
+      for (final item in order.items) item.name ?? "",
+    ].join(" ").toLowerCase();
+    return haystack.contains(_search);
   }
 
   /// The body of the selected tab.
@@ -679,8 +655,22 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
           ),
         ];
       }
-      return [
+      final visible = [
         for (final order in _available)
+          if (_matches(order)) order
+      ];
+      if (visible.isEmpty) {
+        return const [
+          EmptyView(
+            icon: Icons.search_off_rounded,
+            title: "Nothing matches that search",
+            message: "Try a different word, or clear the search box.",
+            compact: true,
+          ),
+        ];
+      }
+      return [
+        for (final order in visible)
           _RiderOrderCard(
             order: order,
             actionLabel: "Claim this pickup",
@@ -977,6 +967,63 @@ class _SheetField extends StatelessWidget {
   }
 }
 
+/// "₱1,070.00 to hand over" - the COD cash the rider collected but has
+/// not handed to the admin yet.
+class _CashToRemitBand extends StatelessWidget {
+  const _CashToRemitBand({required this.amount, required this.onRemit});
+
+  final num amount;
+  final VoidCallback onRemit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.brandLine),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+                color: Colors.white, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  "${peso(amount)} to hand over",
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  "Cash you collected on delivery. Hand it to the admin to close the loop.",
+                  style: TextStyle(
+                      fontSize: 12.5, color: AppColors.inkSoft, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          CabagoButton(
+            label: "Hand over",
+            small: true,
+            onPressed: onRemit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RiderOrderCard extends StatelessWidget {
   const _RiderOrderCard({
     required this.order,
@@ -997,102 +1044,166 @@ class _RiderOrderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final address = order.address;
+    final landmark = order.customerContext.deliveryLandmark;
+    final status = OrderStatus.from(order.status);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
+        border: Border.all(color: AppColors.line),
       ),
       child: Opacity(
         opacity: enabled ? 1.0 : 0.55,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("#${order.id} · ${order.restaurantName}",
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 3),
-                    Text(
-                        order.address?.oneLine ?? "Address on the receipt",
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        "#${order.id} · ${order.restaurantName}",
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 12.5, color: AppColors.inkSoft)),
-                    // --- IT 107 system field: the delivery landmark ------
-                    // "near 7-Eleven" - the one detail that turns a vague
-                    // street into a findable place.
-                    if (order.customerContext.hasLandmark)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.place_rounded,
-                                size: 13, color: AppColors.brand),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                order.customerContext.deliveryLandmark!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.brand),
-                              ),
-                            ),
-                          ],
-                        ),
+                            fontSize: 14.5, fontWeight: FontWeight.w800),
                       ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          _itemsSummary(order),
+                          if (landmark != null && landmark.isNotEmpty) landmark,
+                        ].join(" · "),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              StatusPill(
-                  label: OrderStatus.from(order.status).label,
-                  color: OrderStatus.from(order.status).pillColor,
-                  small: true),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text(pesoCompact(order.total),
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800)),
-              const Spacer(),
-              Container(
-                width: 8,
-                height: 8,
-                margin: const EdgeInsets.only(right: 10),
-                decoration:
-                    BoxDecoration(color: actionColor, shape: BoxShape.circle),
-              ),
-              // --- IT 107 system field: the contact number ---------------
-              // Only the rider carrying this bag gets a callable number;
-              // the server sends everyone else a masked one.
-              if (order.customerContext.canCallCustomer) ...[
-                _CallCustomerButton(order: order),
                 const SizedBox(width: 10),
+                StatusPill(
+                    label: status.label,
+                    color: status.pillColor,
+                    small: true),
+                const SizedBox(width: 12),
+                Text(pesoCompact(order.total),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800)),
               ],
-              CabagoButton(
-                label: actionLabel,
-                small: true,
-                onPressed: enabled ? onAction : null,
+            ),
+            const SizedBox(height: 14),
+            // ---- pick up / deliver to ----------------------------------
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.cream,
+                borderRadius: BorderRadius.circular(AppRadius.field),
               ),
-            ],
-          ),
-        ],
-      ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text("PICK UP",
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1,
+                                color: AppColors.muted)),
+                        const SizedBox(height: 6),
+                        Text(
+                          order.restaurantName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(status.label,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.muted)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text("DELIVER TO",
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1,
+                                color: AppColors.muted)),
+                        const SizedBox(height: 6),
+                        Text(
+                          address?.oneLine ?? "Address on the receipt",
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        if (landmark != null && landmark.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              landmark,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.brand),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                // The rider who carries the bag can call the customer.
+                if (order.customerContext.canCallCustomer)
+                  _CallCustomerButton(order: order),
+                const Spacer(),
+                CabagoButton(
+                  label: actionLabel,
+                  small: true,
+                  onPressed: enabled ? onAction : null,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// "Salmon sunshine bowl ×2" - a one-line summary of what is in the bag.
+String _itemsSummary(OrderModel order) {
+  if (order.items.isEmpty) return "view receipt";
+  final first = order.items.first.name ?? "your order";
+  return order.items.length > 1
+      ? "$first ×${order.items.first.quantity}"
+      : first;
 }
 
 /// "Call customer" — dials the number the server decrypted for this rider.

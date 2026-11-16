@@ -213,6 +213,9 @@ def serialize_order(o, include_items: bool = True, viewer=None) -> dict:
     data = {
         "id": o.id,
         "user_id": o.user_id,
+        # The kitchen needs to know who the order is for - it greets them
+        # by name at the counter.
+        "customer_name": getattr(o.customer, "full_name", None),
         "restaurant": serialize_restaurant(o.restaurant) if o.restaurant else None,
         "address": serialize_address(o.address) if o.address else None,
         "status": o.status,

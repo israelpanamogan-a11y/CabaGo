@@ -208,7 +208,6 @@ def orders_query(args: dict):
         selectinload(Order.restaurant),
     ).order_by(Order.placed_at.desc(), Order.id.desc())
 
-
 def delete_order(db: Session, admin_user: User, order_id: int) -> None:
     order = db.get(Order, order_id)
     if not order:
