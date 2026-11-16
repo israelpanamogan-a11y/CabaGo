@@ -35,9 +35,12 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   String _tab = "available";
   RiderStats? _stats;
   String? _vehicle;
+  String? _plate;
+  String? _license;
   bool _isAvailable = true;
   List<OrderModel> _available = [];
   List<OrderModel> _deliveries = [];
+  List<RiderHistoryEntry> _history = [];
   bool _loading = true;
   String? _error;
 
@@ -75,18 +78,109 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
       final profile = (me["rider"] as Map?)?.cast<String, dynamic>();
       setState(() {
         _vehicle = profile?["vehicle"] as String?;
+        _plate = profile?["plate_number"] as String?;
+        _license = profile?["license_no"] as String?;
         _isAvailable = (profile?["is_available"] ?? true) == true;
         _stats = me["stats"] is Map
             ? RiderStats.fromMap((me["stats"] as Map).cast<String, dynamic>())
             : null;
       });
       await _loadBoards();
+      await _loadHistory();
       setState(() => _loading = false);
     } catch (e) {
       setState(() {
         _error = e is ApiException ? e.message : "$e";
         _loading = false;
       });
+    }
+  }
+
+  /// The rider's finished deliveries. The stat card says "6 total
+  /// deliveries" - this is where the rider actually sees them.
+  Future<void> _loadHistory() async {
+    try {
+      final data = await ApiClient.instance.get(ApiEndpoints.riderHistory);
+      if (!mounted) return;
+      setState(() {
+        _history = [
+          for (final e in data["items"] as List? ?? const [])
+            RiderHistoryEntry.fromMap((e as Map).cast<String, dynamic>()),
+        ];
+      });
+    } catch (_) {
+      // History is a nice-to-have; the boards still work without it.
+    }
+  }
+
+  /// Hand the collected COD cash over to the admin ticker.
+  Future<void> _remitCash() async {
+    final amount = _stats?.cashToRemit ?? 0;
+    if (amount <= 0) return;
+    try {
+      final data = await ApiClient.instance.post(
+        ApiEndpoints.riderRemit,
+        body: {"amount": amount},
+      );
+      final stats = data["stats"];
+      if (!mounted) return;
+      setState(() {
+        if (stats is Map) {
+          _stats = RiderStats.fromMap(stats.cast<String, dynamic>());
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text("${peso(amount)} handed over. Thank you!",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.successInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  /// Edit the vehicle and plate the admin sees on the pickup board.
+  Future<void> _editVehicle() async {
+    final vehicleCtl = TextEditingController(text: _vehicle ?? "");
+    final plateCtl = TextEditingController(text: _plate ?? "");
+    final licenseCtl = TextEditingController(text: _license ?? "");
+    final saved = await showCabagoSheet<Map<String, dynamic>?>(
+      context,
+      _VehicleSheet(
+        vehicle: vehicleCtl,
+        plate: plateCtl,
+        license: licenseCtl,
+      ),
+    );
+    vehicleCtl.dispose();
+    plateCtl.dispose();
+    licenseCtl.dispose();
+    if (saved == null || !mounted) return;
+    try {
+      await ApiClient.instance.patch(ApiEndpoints.riderUpdate, body: saved);
+      await _reload();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Vehicle details updated.",
+            style: TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.successInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
     }
   }
 
@@ -309,14 +403,85 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                             ),
                             const SizedBox(width: 14),
                             Expanded(
-                              child: _StatCard(
+                              child: GestureDetector(
+                                onTap: _editVehicle,
+                                child: _StatCard(
                                   icon: Icons.moped_rounded,
                                   label: "Vehicle",
-                                  value: _vehicle ?? "—"),
+                                  value: _vehicle ?? "—",
+                                  hint: _plate == null || _plate!.isEmpty
+                                      ? null
+                                      : "Plate $_plate",
+                                  action: "Edit",
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 14),
+                        // ---- cash to remit (P2) -------------------------
+                        // COD cash the rider collected but has not handed
+                        // over yet. Without this the stat card said "6
+                        // deliveries" and nothing said what to do with the
+                        // money in their pocket.
+                        if ((_stats?.cashToRemit ?? 0) > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.brandSoft,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.card),
+                                border: Border.all(color: AppColors.brandLine),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle),
+                                    child: const Icon(Icons.savings_rounded,
+                                        size: 18, color: AppColors.brand),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          "${peso(_stats?.cashToRemit ?? 0)} to hand over",
+                                          style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          "Cash you collected on delivery. "
+                                          "Hand it to the admin to close the loop.",
+                                          style: const TextStyle(
+                                              fontSize: 12.5,
+                                              color: AppColors.inkSoft,
+                                              height: 1.4),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  CabagoButton(
+                                    label: "Hand over",
+                                    small: true,
+                                    onPressed: _remitCash,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         // ---- online / offline toggle -------------------
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -400,6 +565,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                             for (final (key, label) in const [
                               ("available", "Available pickups"),
                               ("mine", "My deliveries"),
+                              ("history", "History"),
                             ])
                               Expanded(
                                 child: GestureDetector(
@@ -416,7 +582,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                         left: Radius.circular(
                                             key == "available" ? 14 : 0),
                                         right: Radius.circular(
-                                            key == "mine" ? 14 : 0),
+                                            key == "history" ? 14 : 0),
                                       ),
                                       border:
                                           Border.all(color: AppColors.line),
@@ -475,59 +641,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                           tabKey: _tab,
                           child: Column(
                             children: [
-                              if (_tab == "available")
-                                if (!_isAvailable)
-                                  const EmptyView(
-                                    icon: Icons.snooze_rounded,
-                                    title: "You're offline",
-                                    message:
-                                        "Switch back online to see and claim pickups.",
-                                    compact: true,
-                                  )
-                                else if (_available.isEmpty)
-                                  const EmptyView(
-                                    icon: Icons.moped_rounded,
-                                    title: "No pickups waiting",
-                                    message:
-                                        "The moment an order hits 'ready for pickup' it lands here.",
-                                    compact: true,
-                                  )
-                                else
-                                  ..._available.map((order) => _RiderOrderCard(
-                                        order: order,
-                                        actionLabel: "Claim this pickup",
-                                        actionColor: AppColors.brand,
-                                        enabled: _isAvailable,
-                                        onAction: () => _claim(order),
-                                      ))
-                              else if (_deliveries.isEmpty)
-                                const EmptyView(
-                                  icon: Icons.inventory_rounded,
-                                  title: "Nothing claimed yet",
-                                  message:
-                                      "Claim a pickup from the other tab and it moves here.",
-                                  compact: true,
-                                )
-                              else
-                                ..._deliveries.map((order) {
-                                  final status = order.deliveryStatus ?? "assigned";
-                                  return _RiderOrderCard(
-                                    order: order,
-                                    actionLabel: status == "picked_up"
-                                        ? "Mark delivered"
-                                        : "Mark picked up",
-                                    actionColor:
-                                        status == "picked_up"
-                                            ? AppColors.successInk
-                                            : AppColors.brand,
-                                    enabled: true,
-                                    onAction: () => _updateDelivery(
-                                        order.deliveryId ?? 0,
-                                        status == "picked_up"
-                                            ? "delivered"
-                                            : "picked_up"),
-                                  );
-                                }),
+                              ..._buildTabBody(),
                             ],
                           ),
                         ),
@@ -537,15 +651,116 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                 ),
     );
   }
+
+  /// The body of the selected tab.
+  ///
+  /// Kept as a method so the if/else chain is unambiguous — a nested
+  /// if/else inside an `else if` would swallow the next branch.
+  List<Widget> _buildTabBody() {
+    if (_tab == "available") {
+      if (!_isAvailable) {
+        return const [
+          EmptyView(
+            icon: Icons.snooze_rounded,
+            title: "You're offline",
+            message: "Switch back online to see and claim pickups.",
+            compact: true,
+          ),
+        ];
+      }
+      if (_available.isEmpty) {
+        return const [
+          EmptyView(
+            icon: Icons.moped_rounded,
+            title: "No pickups waiting",
+            message:
+                "The moment an order hits 'ready for pickup' it lands here.",
+            compact: true,
+          ),
+        ];
+      }
+      return [
+        for (final order in _available)
+          _RiderOrderCard(
+            order: order,
+            actionLabel: "Claim this pickup",
+            actionColor: AppColors.brand,
+            enabled: _isAvailable,
+            onAction: () => _claim(order),
+          ),
+      ];
+    }
+
+    if (_tab == "history") {
+      if (_history.isEmpty) {
+        return const [
+          EmptyView(
+            icon: Icons.history_rounded,
+            title: "No finished deliveries yet",
+            message: "Once you mark a delivery as done it lands here.",
+            compact: true,
+          ),
+        ];
+      }
+      return [
+        for (final entry in _history)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _HistoryRow(entry: entry),
+          ),
+      ];
+    }
+
+    // "My deliveries" — the deliveries this rider is carrying right now.
+    if (_deliveries.isEmpty) {
+      return const [
+        EmptyView(
+          icon: Icons.inventory_rounded,
+          title: "Nothing claimed yet",
+          message: "Claim a pickup from the other tab and it moves here.",
+          compact: true,
+        ),
+      ];
+    }
+    return [
+      for (final order in _deliveries) _buildDeliveryCard(order),
+    ];
+  }
+
+  /// One delivery the rider is carrying, with its next action.
+  Widget _buildDeliveryCard(OrderModel order) {
+    final status = order.deliveryStatus ?? "assigned";
+    return _RiderOrderCard(
+      order: order,
+      actionLabel: status == "picked_up" ? "Mark delivered" : "Mark picked up",
+      actionColor:
+          status == "picked_up" ? AppColors.successInk : AppColors.brand,
+      enabled: true,
+      onAction: () => _updateDelivery(
+          order.deliveryId ?? 0,
+          status == "picked_up" ? "delivered" : "picked_up"),
+    );
+  }
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard(
-      {required this.icon, required this.label, required this.value});
+  const _StatCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.hint,
+    this.action,
+  });
 
   final IconData icon;
   final String label;
   final String value;
+
+  /// A second line under the value (the plate number).
+  final String? hint;
+
+  /// A small link under the card (e.g. "Edit").
+  final String? action;
 
   @override
   Widget build(BuildContext context) {
@@ -567,8 +782,197 @@ class _StatCard extends StatelessWidget {
                   fontSize: 17, fontWeight: FontWeight.w800)),
           Text(label,
               style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
+          if (hint != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(hint!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.inkSoft)),
+            ),
+          if (action != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(action!,
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand)),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// One finished delivery in the rider's history.
+class _HistoryRow extends StatelessWidget {
+  const _HistoryRow({required this.entry});
+
+  final RiderHistoryEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+              color: AppColors.successBg,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.check_rounded,
+                size: 19, color: AppColors.successInk),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text("#${entry.orderId} · ${entry.restaurantName}",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(
+                  entry.deliveredAt == null
+                      ? "Delivered"
+                      : "Delivered ${entry.deliveredAt!}",
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(peso(entry.total),
+              style: const TextStyle(
+                  fontSize: 13.5, fontWeight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Edit the vehicle, plate and licence the admin sees on the pickup board.
+class _VehicleSheet extends StatefulWidget {
+  const _VehicleSheet({
+    required this.vehicle,
+    required this.plate,
+    required this.license,
+  });
+
+  final TextEditingController vehicle;
+  final TextEditingController plate;
+  final TextEditingController license;
+
+  @override
+  State<_VehicleSheet> createState() => _VehicleSheetState();
+}
+
+class _VehicleSheetState extends State<_VehicleSheet> {
+  final _form = GlobalKey<FormState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+      child: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Vehicle details",
+                style: const TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            const Text(
+              "The kitchen and the admin see these on the pickup board.",
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            ),
+            const SizedBox(height: 16),
+            _SheetField(
+              label: "Vehicle",
+              controller: widget.vehicle,
+              hint: "Motorcycle",
+            ),
+            const SizedBox(height: 12),
+            _SheetField(
+              label: "Plate number",
+              controller: widget.plate,
+              hint: "AGN-4321",
+            ),
+            const SizedBox(height: 12),
+            _SheetField(
+              label: "Licence number",
+              controller: widget.license,
+              hint: "L-1",
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: CabagoButton(
+                label: "Save",
+                onPressed: () {
+                  if (!_form.currentState!.validate()) return;
+                  Navigator.pop(context, {
+                    "vehicle": widget.vehicle.text.trim(),
+                    "plate_number": widget.plate.text.trim(),
+                    "license_no": widget.license.text.trim(),
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A labelled field inside the sheet.
+class _SheetField extends StatelessWidget {
+  const _SheetField({
+    required this.label,
+    required this.controller,
+    required this.hint,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        TextFormField(
+          controller: controller,
+          decoration: InputDecoration(hintText: hint),
+          validator: (v) => (v == null || v.trim().isEmpty)
+              ? "$label is required."
+              : null,
+        ),
+      ],
     );
   }
 }

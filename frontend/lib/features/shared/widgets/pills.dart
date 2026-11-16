@@ -129,38 +129,47 @@ class _CravingChipState extends State<CravingChip> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Motion.fast,
-          // §4: ≥44 px tap targets — keep the pill look, raise the height.
-          constraints: const BoxConstraints(minHeight: 44),
+        child: Align(
+          // widthFactor/heightFactor make the chip hug its label. A
+          // Container with a non-null `alignment` on its own is greedy
+          // and stretches across the whole row - the owner portal's
+          // status filters rendered as full-width stacked bars because
+          // of it.
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-          decoration: BoxDecoration(
-            color: on ? AppColors.brand : Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(
-              color: on
-                  ? AppColors.brand
-                  : (_hover ? AppColors.brandLine : AppColors.line),
-              width: 1.5,
+          widthFactor: 1.0,
+          heightFactor: 1.0,
+          child: AnimatedContainer(
+            duration: Motion.fast,
+            // §4: ≥44 px tap targets — keep the pill look, raise the height.
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+            decoration: BoxDecoration(
+              color: on ? AppColors.brand : Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(
+                color: on
+                    ? AppColors.brand
+                    : (_hover ? AppColors.brandLine : AppColors.line),
+                width: 1.5,
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (widget.icon.isNotEmpty) ...[
-                Text(widget.icon, style: const TextStyle(fontSize: 13.5)),
-                const SizedBox(width: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icon.isNotEmpty) ...[
+                  Text(widget.icon, style: const TextStyle(fontSize: 13.5)),
+                  const SizedBox(width: 8),
+                ],
+                Text(widget.label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: on
+                          ? Colors.white
+                          : (_hover ? AppColors.brand : AppColors.inkSoft),
+                    )),
               ],
-              Text(widget.label,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: on
-                        ? Colors.white
-                        : (_hover ? AppColors.brand : AppColors.inkSoft),
-                  )),
-            ],
+            ),
           ),
         ),
       ),

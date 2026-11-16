@@ -1,6 +1,8 @@
 /// Translates backend ApiException payloads into human copy.
 library;
 
+import "package:flutter/foundation.dart" show kDebugMode;
+
 import "../../core/network/api_client.dart";
 
 String friendlyMessage(Object error) {
@@ -14,5 +16,11 @@ String friendlyMessage(Object error) {
     return error.message;
   }
   if (error is FormatException) return "Something looked off — please try again.";
+  // A raw error the client did not expect. A generic message here hides
+  // real bugs, so in debug mode show what actually happened.
+  final text = error.toString();
+  if (kDebugMode) {
+    return text.length > 200 ? "${text.substring(0, 200)}…" : text;
+  }
   return "Something went wrong on our side. Please try again.";
 }

@@ -87,6 +87,7 @@ abstract class ApiEndpoints {
   static String riderDelivery(int id) => "/riders/deliveries/$id";
   static const String riderHistory = "/riders/history";
   static const String riderStats = "/riders/stats";
+  static const String riderRemit = "/riders/me/remit";
 
   // restaurant portal
   static const String myRestaurant = "/restaurants/me";

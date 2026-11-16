@@ -15,6 +15,7 @@ import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/formatters.dart";
+import "../../../core/utils/idempotency.dart";
 import "../../../features/cart/cart_providers.dart";
 import "../../../features/orders/orders_providers.dart"
     show ordersProvider, recentOrderProvider;
@@ -44,14 +45,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   /// of creating a duplicate.
   late final String _idempotencyKey = _newIdempotencyKey();
 
-  static String _newIdempotencyKey() {
-    final random = Random.secure();
-    final suffix = List.generate(
-      4,
-      (_) => random.nextInt(1 << 32).toRadixString(16).padLeft(8, "0"),
-    ).join();
-    return "checkout-${DateTime.now().microsecondsSinceEpoch}-$suffix";
-  }
+  static String _newIdempotencyKey() => newIdempotencyKey("checkout");
 
   @override
   void dispose() {
@@ -105,7 +99,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (!mounted) return;
       setState(() {
         _placing = false;
-        _error = friendlyMessage(e is ApiException ? e : e.toString());
+        _error = friendlyMessage(e);
       });
     }
   }

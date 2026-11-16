@@ -219,38 +219,53 @@ class _RestaurantCardState extends State<RestaurantCard> {
                           const Icon(Icons.star_rounded,
                               size: 13, color: AppColors.inkSoft),
                           const SizedBox(width: 5),
-                          Text(
-                            ratingLabel(r.rating, r.ratingCount),
-                            style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.inkSoft),
+                          // The meta row has to survive a narrow grid
+                          // column: without a flex the text spills out of
+                          // the card (it overflowed by 48 px).
+                          Flexible(
+                            child: Text(
+                              ratingLabel(r.rating, r.ratingCount),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkSoft),
+                            ),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
                           const Icon(Icons.timer_outlined,
                               size: 13, color: AppColors.inkSoft),
                           const SizedBox(width: 5),
-                          Text(
-                            etaLabel(r.deliveryTimeMin, r.deliveryTimeMax),
-                            style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.inkSoft),
+                          Flexible(
+                            child: Text(
+                              etaLabel(r.deliveryTimeMin, r.deliveryTimeMax),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkSoft),
+                            ),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
                           const Icon(Icons.delivery_dining_rounded,
                               size: 13, color: AppColors.inkSoft),
                           const SizedBox(width: 5),
-                          Text(
-                            r.deliveryFee == 0
-                                ? "Free delivery"
-                                : pesoCompact(r.deliveryFee),
-                            style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: r.deliveryFee == 0
-                                    ? AppColors.successInk
-                                    : AppColors.inkSoft),
+                          Flexible(
+                            child: Text(
+                              r.deliveryFee == 0
+                                  ? "Free delivery"
+                                  : pesoCompact(r.deliveryFee),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: r.deliveryFee == 0
+                                      ? AppColors.successInk
+                                      : AppColors.inkSoft),
+                            ),
                           ),
                         ],
                       ),

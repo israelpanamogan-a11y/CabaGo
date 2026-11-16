@@ -627,6 +627,8 @@ class RiderStats {
     required this.earningsModel,
     this.grossValue,
     this.cashToRemit,
+    this.cashCollected,
+    this.cashRemitted,
   });
 
   final int totalDeliveries;
@@ -637,12 +639,42 @@ class RiderStats {
   /// COD cash in the rider's pocket that hasn't been remitted yet (P2).
   final num? cashToRemit;
 
+  /// Total COD cash collected from cash-on-delivery orders.
+  final num? cashCollected;
+
+  /// How much of the collected cash has already been handed over.
+  final num? cashRemitted;
+
   static RiderStats fromMap(Map<String, dynamic> m) => RiderStats(
         totalDeliveries: (m["total_deliveries"] ?? 0) as int,
         earnings: (m["earnings"] ?? 0) as num,
         earningsModel: (m["earnings_model"] ?? "") as String,
         grossValue: m["gross_value_delivered"] as num?,
         cashToRemit: m["cash_to_remit"] as num?,
+        cashCollected: m["cash_collected"] as num?,
+        cashRemitted: m["cash_remitted"] as num?,
+      );
+}
+
+/// One finished delivery in the rider's history.
+class RiderHistoryEntry {
+  const RiderHistoryEntry({
+    required this.orderId,
+    required this.restaurantName,
+    required this.total,
+    required this.deliveredAt,
+  });
+
+  final int orderId;
+  final String restaurantName;
+  final num total;
+  final String? deliveredAt;
+
+  static RiderHistoryEntry fromMap(Map<String, dynamic> m) => RiderHistoryEntry(
+        orderId: (m["order_id"] ?? 0) as int,
+        restaurantName: (m["restaurant_name"] ?? "A kitchen") as String,
+        total: (m["total"] ?? 0) as num,
+        deliveredAt: m["delivered_at"] as String?,
       );
 }
 
