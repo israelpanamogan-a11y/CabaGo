@@ -55,6 +55,21 @@ String formatRelative(String? iso) {
   return formatDate(iso);
 }
 
+/// Day-scale label for review rows: "Today", "Yesterday", then "Mar 4"
+/// (the CSS comment rows read like this).
+String formatDayLabel(String? iso) {
+  final dt = _parse(iso);
+  if (dt == null) return "—";
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final that = DateTime(dt.year, dt.month, dt.day);
+  final days = today.difference(that).inDays;
+  if (days <= 0) return "Today";
+  if (days == 1) return "Yesterday";
+  if (days < 7) return "$days days ago";
+  return DateFormat("MMM d").format(dt);
+}
+
 /// Clock-only label for deadlines ("10:42 AM") — used by the auto-cancel
 /// countdown on the owner board.
 String formatClock(String? iso) {

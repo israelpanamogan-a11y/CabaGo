@@ -240,12 +240,7 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                                       0,
                                                   onChanged: _reload)
                                               : _tab == "reviews"
-                                                  ? _ReviewsTab(
-                                                      restaurantName:
-                                                          _restaurant?["name"]
-                                                                  as String? ??
-                                                              "your restaurant",
-                                                    )
+                                                  ? const _ReviewsTab()
                                                   : _SettingsPortal(
                                                       restaurant:
                                                           _restaurant ?? const {},
@@ -2621,9 +2616,7 @@ class _MenuHealthRow extends StatelessWidget {
 // =====================================================================
 
 class _ReviewsTab extends StatefulWidget {
-  const _ReviewsTab({required this.restaurantName});
-
-  final String restaurantName;
+  const _ReviewsTab();
 
   @override
   State<_ReviewsTab> createState() => _ReviewsTabState();
@@ -2631,6 +2624,7 @@ class _ReviewsTab extends StatefulWidget {
 
 class _ReviewsTabState extends State<_ReviewsTab> {
   List<Map<String, dynamic>> _reviews = [];
+  Map<String, dynamic> _stats = const {};
   int _page = 1;
   int _pages = 1;
   bool _loading = true;
@@ -2649,14 +2643,20 @@ class _ReviewsTabState extends State<_ReviewsTab> {
       _error = null;
     });
     try {
-      final data = await ApiClient.instance.get(ApiEndpoints.myRestaurantReviews,
-          query: {"page": 1, "per_page": 10});
+      final results = await Future.wait([
+        ApiClient.instance.get(ApiEndpoints.myRestaurantReviews,
+            query: {"page": 1, "per_page": 10}),
+        // The rating + delivered tallies for the cards up top.
+        ApiClient.instance.get(ApiEndpoints.myRestaurantStats),
+      ]);
       if (!mounted) return;
+      final data = results[0];
       setState(() {
         _reviews = [
           for (final e in data["items"] as List? ?? const [])
             (e as Map).cast<String, dynamic>(),
         ];
+        _stats = Map<String, dynamic>.from(results[1] as Map);
         _page = (data["page"] as num?)?.toInt() ?? 1;
         _pages = (data["pages"] as num?)?.toInt() ?? 1;
         _loading = false;
@@ -2668,6 +2668,8 @@ class _ReviewsTabState extends State<_ReviewsTab> {
       });
     }
   }
+
+  int _num(String key) => (_stats[key] as num?)?.toInt() ?? 0;
 
   Future<void> _loadMore() async {
     setState(() => _loadingMore = true);
@@ -2699,32 +2701,56 @@ class _ReviewsTabState extends State<_ReviewsTab> {
 
   @override
   Widget build(BuildContext context) {
+    final rating = (_stats["rating"] as num?)?.toDouble() ?? 0.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text("Reviews",
-            style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 4),
-        Text("What $restaurantName customers say after delivery.",
-            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
-        const SizedBox(height: 18),
+        PortalEyebrow("Reviews"),
+        const SizedBox(height: 8),
+        const Text("What customers say",
+            style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.03,
+                height: 1.14)),
+        const SizedBox(height: 6),
+        const Text("Deliver an order and customers can rate it.",
+            style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        const SizedBox(height: 20),
         if (_loading)
           const PanelSkeleton()
         else if (_error != null)
           Text(_error!,
               style: const TextStyle(fontSize: 13, color: AppColors.errorInk))
-        else if (_reviews.isEmpty)
-          const EmptyView(
-            icon: Icons.star_rounded,
-            title: "No reviews yet",
-            message: "Deliver an order and customers can rate it.",
-            compact: true,
-          )
         else ...[
-          ..._reviews.map(_ReviewCard.new),
+          _statRow(rating),
+          const SizedBox(height: 14),
+          if (_reviews.isEmpty)
+            const EmptyView(
+              icon: Icons.star_rounded,
+              title: "No reviews yet",
+              message: "Deliver an order and customers can rate it.",
+              compact: true,
+            )
+          else
+            _OverviewCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text("Recent reviews",
+                      style: TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  for (var i = 0; i < _reviews.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 1, color: AppColors.line),
+                    _ReviewRow(review: _reviews[i]),
+                  ],
+                ],
+              ),
+            ),
           if (_page < _pages) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 14),
             Center(
               child: CabagoButton(
                 label: _loadingMore ? "Loading…" : "Load more",
@@ -2739,11 +2765,51 @@ class _ReviewsTabState extends State<_ReviewsTab> {
     );
   }
 
-  String get restaurantName => widget.restaurantName;
+  // ---- the three numbers: rating · reviews · delivered ---------------
+  Widget _statRow(double rating) {
+    final cards = <Widget>[
+      _OverviewStat(
+        icon: Icons.star_rounded,
+        value: "${rating.toStringAsFixed(1)} ★",
+        label: "Rating",
+        sub: "Average across all reviews",
+        surface: AppColors.brandSoft,
+        valueColor: AppColors.brand,
+        iconBg: Colors.white.withValues(alpha: .6),
+        border: false,
+      ),
+      _OverviewStat(
+        icon: Icons.rate_review_rounded,
+        value: "${_num("rating_count")}",
+        label: "Reviews",
+        sub: "Total received",
+      ),
+      _OverviewStat(
+        icon: Icons.task_alt_rounded,
+        value: "${_num("delivered")}",
+        label: "Delivered",
+        sub: "Orders that can be rated",
+      ),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth;
+      final cols = w >= 720 ? 3 : (w >= 440 ? 2 : 1);
+      const gap = 14.0;
+      final cardW = (w - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final card in cards) SizedBox(width: cardW, child: card),
+        ],
+      );
+    });
+  }
 }
 
-class _ReviewCard extends StatelessWidget {
-  const _ReviewCard(this.review);
+/// One review line (avatar initial, name + stars, the comment, the date).
+class _ReviewRow extends StatelessWidget {
+  const _ReviewRow({required this.review});
 
   final Map<String, dynamic> review;
 
@@ -2751,54 +2817,73 @@ class _ReviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final rating = (review["rating"] as num?)?.toInt() ?? 0;
     final dishes = (review["dishes"] as List?)?.cast<String>() ?? const [];
-    final comment = review["comment"] as String?;
-    final customer = review["customer_name"] as String? ?? "Customer";
+    final comment = (review["comment"] as String?)?.trim();
+    final customer = (review["customer_name"] as String? ?? "Customer").trim();
     final createdAt = review["created_at"] as String?;
+    final initial =
+        customer.isEmpty ? "?" : customer.characters.first.toUpperCase();
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
-      ),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                "★" * rating + "☆" * (5 - rating).clamp(0, 5),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: const BoxDecoration(
+                color: AppColors.brandSoft, shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: Text(initial,
                 style: const TextStyle(
-                    fontSize: 13, color: AppColors.brand, letterSpacing: 2),
-              ),
-              const Spacer(),
-              if (createdAt != null)
-                Text(formatRelative(createdAt),
-                    style: const TextStyle(
-                        fontSize: 11.5, color: AppColors.muted)),
-            ],
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.brand)),
           ),
-          const SizedBox(height: 6),
-          Text(comment ?? "(No comment — stars only.)",
-              style: TextStyle(
-                  fontSize: 13,
-                  color: comment == null
-                      ? AppColors.muted
-                      : AppColors.inkSoft)),
-          const SizedBox(height: 8),
-          Text(
-            [
-              customer,
-              if (dishes.isNotEmpty) "· ${dishes.join(", ")}",
-              if ((review["order_id"] as num?) != null)
-                "· order #${review["order_id"]}",
-            ].join(" "),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(customer,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800)),
+                    Text("★" * rating + "☆" * (5 - rating).clamp(0, 5),
+                        style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.brand,
+                            letterSpacing: 1.5)),
+                  ],
+                ),
+                if (comment != null && comment.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(comment,
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.inkSoft)),
+                  ),
+                if (dishes.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(dishes.join(", "),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.muted)),
+                  ),
+              ],
+            ),
           ),
+          const SizedBox(width: 12),
+          if (createdAt != null)
+            Text(formatDayLabel(createdAt),
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.muted)),
         ],
       ),
     );

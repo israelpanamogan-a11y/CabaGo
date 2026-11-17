@@ -175,6 +175,22 @@ Map<String, dynamic> _ownerOrders() => {
       "pages": 1,
     };
 
+Map<String, dynamic> _ownerReviews() => {
+      "items": [
+        {
+          "id": 1,
+          "order_id": 12,
+          "rating": 5,
+          "comment": "The salmon bowl was still warm when it arrived.",
+          "customer_name": "Casey Grandma",
+          "dishes": ["Salmon sunshine bowl"],
+          "created_at": DateTime.now().toUtc().toIso8601String(),
+        },
+      ],
+      "page": 1,
+      "pages": 1,
+    };
+
 Future<ProviderContainer> _signIn(WidgetTester tester, FakeApi fake,
     Map<String, dynamic> user, String path) async {
   _mockUserJson = jsonEncode(user);
@@ -511,6 +527,55 @@ void main() {
     expect(find.text("Your dishes"), findsOneWidget);
     expect(find.text("Salmon sunshine bowl"), findsOneWidget);
     expect(find.text("Edit"), findsWidgets);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant reviews renders the mock's cards without overflow",
+      (tester) async {
+    setViewport(tester, const Size(1440, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/restaurants/me/reviews", _ownerReviews());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Reviews"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("What customers say"), findsOneWidget);
+    expect(find.text("Average across all reviews"), findsOneWidget);
+    expect(find.text("Recent reviews"), findsOneWidget);
+    expect(find.text("Casey Grandma"), findsOneWidget);
+    expect(find.text("Today"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant reviews fits a phone width", (tester) async {
+    setViewport(tester, const Size(420, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/restaurants/me/reviews", _ownerReviews());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Reviews"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("What customers say"), findsOneWidget);
+    expect(find.text("Recent reviews"), findsOneWidget);
+    expect(find.text("Casey Grandma"), findsOneWidget);
 
     await _teardown(tester, container);
   });
