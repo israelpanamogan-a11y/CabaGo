@@ -267,31 +267,44 @@ class SiteHeader extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: AppSpacing.pageMax),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 28, 16),
-          child: Row(
-            children: [
-              BrandMark(
-                onTap: () => context.go("/"),
-              ),
-              const Spacer(),
-              TextButton(
-                onPressed: onLogin,
-                child: Text("Log in",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkSoft)),
-              ),
-              const SizedBox(width: 10),
-              CabagoButton(
-                label: "Sign up",
-                small: true,
-                onPressed: onSignup,
-              ),
-            ],
-          ),
-        ),
+        child: LayoutBuilder(builder: (context, box) {
+          // Phones: the brand + both buttons do not fit, so the "Log in"
+          // link moves into the page body and the padding tightens up.
+          final narrow = box.maxWidth < 480;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+                narrow ? 16 : 28, 16, narrow ? 16 : 28, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: BrandMark(
+                      fontSize: narrow ? 15.5 : 17.5,
+                      onTap: () => context.go("/"),
+                    ),
+                  ),
+                ),
+                if (!narrow) ...[
+                  TextButton(
+                    onPressed: onLogin,
+                    child: Text("Log in",
+                        style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.inkSoft)),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                CabagoButton(
+                  label: "Sign up",
+                  small: true,
+                  onPressed: onSignup,
+                ),
+              ],
+            ),
+          );
+        }),
       ),
     );
   }
@@ -562,17 +575,37 @@ class DarkFooter extends StatelessWidget {
     }
 
     return LayoutBuilder(builder: (context, box) {
+      const partner = CabagoButton(
+          label: "Partner",
+          style: CabagoButtonStyle.ghost,
+          small: true,
+          onPressed: null);
+      final brandRow = LayoutBuilder(builder: (context, brandBox) {
+        // The footer is asked to fit a narrow column on phones: the brand and
+        // the Partner button cannot share one line there, so they stack.
+        if (brandBox.maxWidth < 320) {
+          return const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              BrandMark(light: true),
+              SizedBox(height: 12),
+              partner,
+            ],
+          );
+        }
+        return const Row(
+          children: [
+            BrandMark(light: true),
+            Spacer(),
+            partner,
+          ],
+        );
+      });
+
       final inner = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const BrandMark(light: true),
-              const Spacer(),
-              CabagoButton(label: "Partner", style: CabagoButtonStyle.ghost, small: true, onPressed: null),
-            ],
-          ),
+          brandRow,
           const SizedBox(height: 40),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

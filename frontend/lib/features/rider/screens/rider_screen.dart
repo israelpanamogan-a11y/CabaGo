@@ -350,89 +350,120 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           PortalEyebrow(
-                                              "Hey $firstName, moped's warm."),
+                                              _tab == "vehicle"
+                                                  ? "Vehicle"
+                                                  : "Hey $firstName, moped's warm."),
                                           const SizedBox(height: 8),
-                                          Text(
-                                            _pageTitle,
-                                            style: const TextStyle(
-                                                fontSize: 32,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: -0.025),
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            _pageSubtitle,
-                                            style: const TextStyle(
-                                                fontSize: 13.5,
-                                                color: AppColors.muted),
-                                          ),
-                                          const SizedBox(height: 20),
                                           Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Expanded(
-                                                child: PortalStatCard(
-                                                  icon: Icons
-                                                      .local_shipping_rounded,
-                                                  value:
-                                                      "${_stats?.totalDeliveries ?? 0}",
-                                                  label: "Total deliveries",
-                                                  sub: "All time",
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      _tab == "vehicle"
+                                                          ? "Your ride"
+                                                          : _pageTitle,
+                                                      style: const TextStyle(
+                                                          fontSize: 32,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          letterSpacing:
+                                                              -0.025),
+                                                    ),
+                                                    const SizedBox(height: 6),
+                                                    Text(
+                                                      _pageSubtitle,
+                                                      style: const TextStyle(
+                                                          fontSize: 13.5,
+                                                          color:
+                                                              AppColors.muted),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                              const SizedBox(width: 14),
-                                              Expanded(
-                                                child: PortalStatCard(
-                                                  icon: Icons.payments_rounded,
-                                                  value: pesoCompact(
-                                                      _stats?.earnings ?? 0),
-                                                  label: "Earnings",
-                                                  sub: "From delivered orders",
+                                              if (_tab == "vehicle") ...[
+                                                const SizedBox(width: 12),
+                                                CabagoButton(
+                                                  label: "Edit vehicle",
+                                                  small: true,
+                                                  onPressed: _editVehicle,
                                                 ),
-                                              ),
-                                              const SizedBox(width: 14),
-                                              Expanded(
-                                                child: GestureDetector(
-                                                  onTap: _editVehicle,
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 20),
+                                          if (_tab != "vehicle") ...[
+                                            Row(
+                                              children: [
+                                                Expanded(
                                                   child: PortalStatCard(
-                                                    icon: Icons.moped_rounded,
-                                                    value: _vehicle ?? "—",
-                                                    label: "Vehicle",
-                                                    sub: _plate == null ||
-                                                            _plate!.isEmpty
-                                                        ? "Tap to edit"
-                                                        : "Plate $_plate",
-                                                    action: "Edit",
+                                                    icon: Icons
+                                                        .local_shipping_rounded,
+                                                    value:
+                                                        "${_stats?.totalDeliveries ?? 0}",
+                                                    label: "Total deliveries",
+                                                    sub: "All time",
                                                   ),
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 18),
-                                          // ---- cash to remit (P2) -----------
-                                          if ((_stats?.cashToRemit ?? 0) > 0)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.only(bottom: 14),
-                                              child: _CashToRemitBand(
-                                                amount: _stats!.cashToRemit!,
-                                                onRemit: _remitCash,
-                                              ),
+                                                const SizedBox(width: 14),
+                                                Expanded(
+                                                  child: PortalStatCard(
+                                                    icon: Icons.payments_rounded,
+                                                    value: pesoCompact(
+                                                        _stats?.earnings ?? 0),
+                                                    label: "Earnings",
+                                                    sub: "From delivered orders",
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 14),
+                                                Expanded(
+                                                  child: GestureDetector(
+                                                    onTap: _editVehicle,
+                                                    child: PortalStatCard(
+                                                      icon: Icons.moped_rounded,
+                                                      value: _vehicle ?? "—",
+                                                      label: "Vehicle",
+                                                      sub: _plate == null ||
+                                                              _plate!.isEmpty
+                                                          ? "Tap to edit"
+                                                          : "Plate $_plate",
+                                                      action: "Edit",
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                          // ---- tabs ----------------------
-                                          PortalTabPills(
-                                            current: _tab,
-                                            onSelect: (key) =>
-                                                setState(() => _tab = key),
-                                            tabs: [
-                                              ("available", "Available pickups",
-                                                  _available.length),
-                                              ("mine", "My deliveries",
-                                                  _deliveries.length),
-                                              ("history", "History",
-                                                  _history.length),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 18),
+                                            const SizedBox(height: 18),
+                                            // ---- cash to remit (P2) ---------
+                                            if ((_stats?.cashToRemit ?? 0) > 0)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    bottom: 14),
+                                                child: _CashToRemitBand(
+                                                  amount: _stats!.cashToRemit!,
+                                                  onRemit: _remitCash,
+                                                ),
+                                              ),
+                                            // ---- tabs ----------------------
+                                            PortalTabPills(
+                                              current: _tab,
+                                              onSelect: (key) =>
+                                                  setState(() => _tab = key),
+                                              tabs: [
+                                                ("available", "Available pickups",
+                                                    _available.length),
+                                                ("mine", "My deliveries",
+                                                    _deliveries.length),
+                                                ("history", "History",
+                                                    _history.length),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 18),
+                                          ],
                                           TabFadeSlide(
                                             tabKey: _tab,
                                             child: Column(
@@ -464,6 +495,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
         return "My deliveries";
       case "history":
         return "Finished deliveries";
+      case "vehicle":
+        return "Vehicle";
       default:
         return "Pickup board";
     }
@@ -475,6 +508,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
         return "The bags you are carrying right now.";
       case "history":
         return "Once you mark a delivery as done it lands here.";
+      case "vehicle":
+        return "Details shown to the kitchen and the admin.";
       default:
         return "Every delivered order puts \u20b1 in your pocket.";
     }
@@ -514,6 +549,11 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
           key: "history",
           label: "History",
           icon: Icons.history_rounded,
+        ),
+        const PortalNavItem(
+          key: "vehicle",
+          label: "Vehicle",
+          icon: Icons.two_wheeler_rounded,
         ),
       ],
       onSelect: (key) => setState(() => _tab = key),
@@ -633,6 +673,16 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   /// Kept as a method so the if/else chain is unambiguous — a nested
   /// if/else inside an `else if` would swallow the next branch.
   List<Widget> _buildTabBody() {
+    if (_tab == "vehicle") {
+      return [
+        _VehicleCard(
+          vehicle: _vehicle,
+          plate: _plate,
+          license: _license,
+        ),
+      ];
+    }
+
     if (_tab == "available") {
       if (!_isAvailable) {
         return const [
@@ -851,6 +901,58 @@ class _HistoryRow extends StatelessWidget {
           Text(peso(entry.total),
               style: const TextStyle(
                   fontSize: 13.5, fontWeight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The mock's "Your ride" card: vehicle, plate and licence rows.
+class _VehicleCard extends StatelessWidget {
+  const _VehicleCard({
+    required this.vehicle,
+    required this.plate,
+    required this.license,
+  });
+
+  final String? vehicle;
+  final String? plate;
+  final String? license;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String label, String? value) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 13.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 3),
+          Text(
+            value == null || value.trim().isEmpty ? "Not added yet" : value,
+            style: const TextStyle(fontSize: 13, color: AppColors.muted),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row("Vehicle", vehicle),
+          const Divider(height: 26, color: AppColors.line),
+          row("Plate number", plate),
+          const Divider(height: 26, color: AppColors.line),
+          row("Licence number", license),
         ],
       ),
     );

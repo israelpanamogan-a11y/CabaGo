@@ -77,9 +77,7 @@ class _Hero extends StatelessWidget {
           crossAxisAlignment:
               split ? CrossAxisAlignment.start : CrossAxisAlignment.start,
           children: [
-            const Row(children: [
-              Eyebrow(text: "📍 Local favorites. At your door."),
-            ]),
+            const Eyebrow(text: "📍 Local favorites. At your door."),
             const SizedBox(height: 14),
             Text.rich(
               TextSpan(children: [
@@ -108,11 +106,11 @@ class _Hero extends StatelessWidget {
                   fontSize: 15, color: AppColors.inkSoft, height: 1.6),
             ),
             const SizedBox(height: 26),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
               children: [
                 CabagoButton(label: "Start an order", onPressed: onCta),
-                const SizedBox(width: 12),
                 CabagoButton(
                   label: "Log in",
                   style: CabagoButtonStyle.ghost,
