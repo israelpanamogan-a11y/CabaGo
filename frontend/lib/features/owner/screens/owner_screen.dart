@@ -5,7 +5,6 @@ library;
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
-import "package:go_router/go_router.dart";
 import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/models/models.dart";
@@ -229,10 +228,12 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                           ? _OrdersPortal(
                                               restaurantName:
                                                   _restaurant?["name"] as String? ??
-                                                      "Your restaurant")
+                                                      "Your restaurant",
+                                              search: _search)
                                           : _tab == "menu"
                                               ? _MenuPortal(
                                                   items: _menuItems,
+                                                  search: _search,
                                                   restaurantId: (_restaurant?["id"]
                                                               as num?)
                                                           ?.toInt() ??
@@ -372,78 +373,18 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
   }
 }
 
-class _SideTab extends StatelessWidget {
-  const _SideTab({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.badge = 0,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final int badge;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(icon,
-                  size: 17,
-                  color: selected ? Colors.white : AppColors.muted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? Colors.white : AppColors.inkSoft)),
-              ),
-              if (badge > 0)
-                Container(
-                  margin: const EdgeInsets.only(left: 4),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: selected ? Colors.white : AppColors.brand,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text("$badge",
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: selected ? AppColors.brand : Colors.white,
-                      )),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // =====================================================================
 // Incoming orders
 // =====================================================================
 
 class _OrdersPortal extends ConsumerStatefulWidget {
-  const _OrdersPortal({required this.restaurantName});
+  const _OrdersPortal({required this.restaurantName, this.search = ""});
 
   final String restaurantName;
+
+  /// The top-bar search term ("" when the box is empty). Filters the
+  /// loaded board by customer, id, restaurant or dish.
+  final String search;
 
   @override
   ConsumerState<_OrdersPortal> createState() => _OrdersPortalState();
@@ -579,8 +520,23 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
     await _setStatus(order, "cancelled", note: reason);
   }
 
+  /// True when the order matches the top-bar search term.
+  bool _matchesSearch(OrderModel o, String term) {
+    if ("#${o.id}".contains(term)) return true;
+    if ((o.customerName ?? "").toLowerCase().contains(term)) return true;
+    if (o.restaurantName.toLowerCase().contains(term)) return true;
+    for (final item in o.items) {
+      if ((item.name ?? "").toLowerCase().contains(term)) return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
+    // The top-bar search narrows the loaded board without a re-fetch.
+    final shown = widget.search.isEmpty
+        ? _orders
+        : _orders.where((o) => _matchesSearch(o, widget.search)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -645,7 +601,7 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
           Text(_error!,
               style: const TextStyle(
                   fontSize: 13, color: AppColors.errorInk))
-        else if (_orders.isEmpty)
+        else if (shown.isEmpty)
           const EmptyView(
             icon: Icons.pending_actions_rounded,
             title: "No orders in this view",
@@ -653,7 +609,7 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
             compact: true,
           )
         else
-          ..._orders.map((order) => _OwnerOrderCard(
+          ...shown.map((order) => _OwnerOrderCard(
                 order: order,
                 highlight: _flashIds.contains(order.id),
                 onAdvance: () => _setStatus(
@@ -1050,22 +1006,45 @@ class _MenuPortal extends StatelessWidget {
     required this.items,
     required this.restaurantId,
     required this.onChanged,
+    this.search = "",
   });
 
   final List<dynamic> items;
   final int restaurantId;
   final VoidCallback onChanged;
 
-  Future<void> _toggle(Map item, bool available, BuildContext context) async {
+  /// The top-bar search term — filters the dish list by name/description.
+  final String search;
+
+  Future<void> _toggle(int id, bool available, BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ApiClient.instance.patch(
-          ApiEndpoints.menuItemAvailability((item["id"] as num).toInt()),
-          body: {"is_available": available});
+      await ApiClient.instance
+          .patch(ApiEndpoints.menuItemAvailability(id),
+              body: {"is_available": available});
       onChanged();
     } catch (e) {
       showOwnerSnack(messenger, e);
     }
+  }
+
+  Future<void> _delete(int id, BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ApiClient.instance.delete(ApiEndpoints.menuItem(id));
+      onChanged();
+    } catch (e) {
+      showOwnerSnack(messenger, e);
+    }
+  }
+
+  Future<void> _openEditor(BuildContext context, MenuItem? existing) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) =>
+          _MenuItemDialog(restaurantId: restaurantId, existing: existing),
+    );
+    if (changed == true) onChanged();
   }
 
   void showOwnerSnack(ScaffoldMessengerState messenger, Object e) {
@@ -1079,126 +1058,229 @@ class _MenuPortal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text("Menu",
-                style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.02)),
-            const Spacer(),
-            CabagoButton(
-              label: "New dish",
-              icon: Icons.add_rounded,
-              small: true,
-              onPressed: () async {
-                final changed = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => _MenuItemDialog(
-                      restaurantId: restaurantId, existing: null),
-                );
-                if (changed == true) onChanged();
-              },
+    final all = [
+      for (final raw in items)
+        MenuItem.fromMap((raw as Map).cast<String, dynamic>()),
+    ];
+    final dishes = search.isEmpty
+        ? all
+        : [
+            for (final d in all)
+              if (d.name.toLowerCase().contains(search) ||
+                  (d.description ?? "").toLowerCase().contains(search))
+                d,
+          ];
+    final live = dishes.where((d) => d.isAvailable).length;
+
+    return LayoutBuilder(builder: (context, box) {
+      final narrow = box.maxWidth < 700;
+      final heading = const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("Your dishes",
+              style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.03,
+                  height: 1.14)),
+          SizedBox(height: 6),
+          Text("Mark things off when the kitchen runs dry.",
+              style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        ],
+      );
+      final newDish = CabagoButton(
+        label: "New dish",
+        icon: Icons.add_rounded,
+        onPressed: () => _openEditor(context, null),
+      );
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PortalEyebrow("Menu"),
+          const SizedBox(height: 8),
+          if (narrow) ...[
+            heading,
+            const SizedBox(height: 14),
+            newDish,
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: heading),
+                const SizedBox(width: 16),
+                newDish,
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text("Mark things off when the kitchen runs dry.",
-            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
-        const SizedBox(height: 18),
-        if (items.isEmpty)
-          const EmptyView(
-            icon: Icons.restaurant_menu_rounded,
-            title: "No dishes yet",
-            message: "Add your first dish and it goes live instantly.",
-            compact: true,
-          )
-        else
-          ...items.map<Widget>((raw) {
-            final item = MenuItem.fromMap((raw as Map).cast<String, dynamic>());
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(AppRadius.card),
-                boxShadow: AppShadows.soft,
-              ),
-              child: Row(
+          const SizedBox(height: 20),
+          if (dishes.isEmpty)
+            const EmptyView(
+              icon: Icons.restaurant_menu_rounded,
+              title: "No dishes yet",
+              message: "Add your first dish and it goes live instantly.",
+              compact: true,
+            )
+          else
+            _OverviewCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 52,
-                    height: 52,
-                    child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: FoodImage(url: item.imageUrl)),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text("Dishes",
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w800)),
+                      ),
+                      _SoftPill("$live live"),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.name,
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 13.5, fontWeight: FontWeight.w800)),
-                        Text(item.description ?? "",
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.muted)),
-                        const SizedBox(height: 2),
-                        Text(pesoCompact(item.price),
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w800,
-                                color: AppColors.brand)),
-                      ],
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < dishes.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 1, color: AppColors.line),
+                    _DishRow(
+                      dish: dishes[i],
+                      narrow: narrow,
+                      onToggle: (v) => _toggle(dishes[i].id, v, context),
+                      onEdit: () => _openEditor(context, dishes[i]),
+                      onDelete: () => _delete(dishes[i].id, context),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Transform.scale(
-                    scale: 0.85,
-                    child: Switch(
-                      value: item.isAvailable,
-                      activeThumbColor: AppColors.brand,
-                      onChanged: (v) => _toggle(raw, v, context),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () async {
-                      final changed = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => _MenuItemDialog(
-                            restaurantId: restaurantId, existing: item),
-                      );
-                      if (changed == true) onChanged();
-                    },
-                    iconSize: 17,
-                    icon: const Icon(Icons.edit_outlined,
-                        color: AppColors.muted),
-                  ),
-                  IconButton(
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      try {
-                        await ApiClient.instance
-                            .delete(ApiEndpoints.menuItem(item.id));
-                        onChanged();
-                      } catch (e) {
-                        showOwnerSnack(messenger, e);
-                      }
-                    },
-                    iconSize: 17,
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        color: AppColors.muted),
-                  ),
+                  ],
                 ],
               ),
-            );
-          }),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+/// One dish line in the owner's menu card (restaurant/03-menu.png).
+class _DishRow extends StatelessWidget {
+  const _DishRow({
+    required this.dish,
+    required this.narrow,
+    required this.onToggle,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final MenuItem dish;
+  final bool narrow;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final tag = (dish.tag ?? "").trim();
+    final meta = [
+      if ((dish.description ?? "").trim().isNotEmpty) dish.description!.trim(),
+      if (dish.calories != null) "${dish.calories} cal",
+    ].join(" · ");
+
+    final identity = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 56,
+          height: 56,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: FoodImage(url: dish.imageUrl),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // name + its tag pill wrap together on a narrow card
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(dish.name,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
+                  if (tag.isNotEmpty || dish.isBestseller)
+                    _SoftPill(
+                        (tag.isNotEmpty ? tag : "Bestseller").toUpperCase()),
+                ],
+              ),
+              if (meta.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(meta,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AppColors.muted)),
+                ),
+            ],
+          ),
+        ),
       ],
+    );
+
+    final controls = Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(pesoCompact(dish.price),
+            style:
+                const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Transform.scale(
+              scale: 0.9,
+              child: Switch(
+                value: dish.isAvailable,
+                activeThumbColor: AppColors.brand,
+                onChanged: onToggle,
+              ),
+            ),
+            Text(dish.isAvailable ? "Available" : "Out of stock",
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted)),
+          ],
+        ),
+        CabagoButton(
+          label: "Edit",
+          style: CabagoButtonStyle.ghost,
+          small: true,
+          onPressed: onEdit,
+        ),
+        IconButton(
+          onPressed: onDelete,
+          iconSize: 17,
+          tooltip: "Remove dish",
+          icon: const Icon(Icons.delete_outline_rounded,
+              color: AppColors.muted),
+        ),
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: narrow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [identity, const SizedBox(height: 12), controls],
+            )
+          : Row(
+              children: [
+                Expanded(child: identity),
+                const SizedBox(width: 16),
+                controls,
+              ],
+            ),
     );
   }
 }

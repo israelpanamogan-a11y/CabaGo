@@ -121,14 +121,23 @@ Map<String, dynamic> _ownerRestaurant() => {
       "menu_items": [
         {
           "id": 7,
+          "restaurant_id": 3,
           "name": "Salmon sunshine bowl",
+          "description": "Lemon rice · citrus glaze",
           "price": 245,
+          "calories": 620,
+          "tag": "Bestseller",
           "is_available": true,
+          "is_bestseller": true,
         },
         {
           "id": 8,
+          "restaurant_id": 3,
           "name": "Harvest crunch salad",
-          "price": 210,
+          "description": "Crisper greens · citrus vinaigrette",
+          "price": 195,
+          "calories": 410,
+          "tag": "Fresh pick",
           "is_available": false,
         },
       ],
@@ -456,6 +465,52 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text("Orders this week"), findsOneWidget);
     expect(find.text("Menu health"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant menu renders the dishes card without overflow",
+      (tester) async {
+    setViewport(tester, const Size(1440, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Menu"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Your dishes"), findsOneWidget);
+    expect(find.text("Salmon sunshine bowl"), findsOneWidget);
+    expect(find.text("1 live"), findsOneWidget);
+    expect(find.text("Out of stock"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant menu fits a phone width", (tester) async {
+    setViewport(tester, const Size(420, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Menu"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Your dishes"), findsOneWidget);
+    expect(find.text("Salmon sunshine bowl"), findsOneWidget);
+    expect(find.text("Edit"), findsWidgets);
 
     await _teardown(tester, container);
   });

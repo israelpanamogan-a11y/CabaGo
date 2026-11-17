@@ -5,7 +5,6 @@ library;
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
-import "package:go_router/go_router.dart";
 import "package:google_fonts/google_fonts.dart";
 import "package:url_launcher/url_launcher.dart";
 
@@ -18,7 +17,6 @@ import "../../../core/utils/formatters.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
-import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/portal_shell.dart";
@@ -779,71 +777,6 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
       onAction: () => _updateDelivery(
           order.deliveryId ?? 0,
           status == "picked_up" ? "delivered" : "picked_up"),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.hint,
-    this.action,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  /// A second line under the value (the plate number).
-  final String? hint;
-
-  /// A small link under the card (e.g. "Edit").
-  final String? action;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: AppColors.brand),
-          const SizedBox(height: 10),
-          Text(value,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 17, fontWeight: FontWeight.w800)),
-          Text(label,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
-          if (hint != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(hint!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkSoft)),
-            ),
-          if (action != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(action!,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.brand)),
-            ),
-        ],
-      ),
     );
   }
 }

@@ -18,7 +18,6 @@ import "../../../features/cart/cart_providers.dart";
 import "../../../features/discover/catalog_providers.dart";
 import "../../../features/orders/orders_providers.dart";
 import "../../../features/profile/address_providers.dart";
-import "../../shared/notifications.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
 import "../../shared/widgets/pills.dart";

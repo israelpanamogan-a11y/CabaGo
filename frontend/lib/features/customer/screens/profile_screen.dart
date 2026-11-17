@@ -16,8 +16,6 @@ import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/validators.dart";
 import "../../../features/auth/auth_controller.dart";
-import "../../../features/discover/catalog_providers.dart"
-    show favoritesProvider;
 import "../../../features/profile/address_providers.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/cards.dart";
@@ -192,7 +190,6 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     }
   }
 
-  @override
   /// A white card with the mock's border (no heavy shadow).
   Widget _card({required Widget child, EdgeInsets? padding}) {
     return Container(
