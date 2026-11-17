@@ -8,6 +8,24 @@ import "app_colors.dart";
 import "app_tokens.dart";
 
 class AppTheme {
+  /// One page transition everywhere: the Material page transition
+  /// (`MaterialRouteTransitionMixin` reading this theme). Pinned to the same
+  /// zoom builder on every platform so web, desktop, Android and iOS all
+  /// animate identically instead of following the platform.
+  ///
+  /// Exposed on its own so tests can check it without building the whole
+  /// theme (which loads Google Fonts over the network).
+  static const PageTransitionsTheme pageTransitions = PageTransitionsTheme(
+    builders: <TargetPlatform, PageTransitionsBuilder>{
+      TargetPlatform.android: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+      TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+      TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+      TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+    },
+  );
+
   static ThemeData light() {
     final base = ThemeData.light(useMaterial3: true);
 
@@ -30,6 +48,7 @@ class AppTheme {
       ),
       textTheme: textTheme,
       splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: pageTransitions,
       // .btn: pill radius, 13px 26px padding, 14.5px/700
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(

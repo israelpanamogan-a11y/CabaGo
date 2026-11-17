@@ -1040,7 +1040,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
         final body = SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(26, 22, 26, 44),
-          child: TabFadeSlide(tabKey: _tab, child: bodyContent),
+          child: TabZoomFade(tabKey: _tab, child: bodyContent),
         );
 
         // Mock shell: dark WORKSPACE sidebar on the left, breadcrumb bar

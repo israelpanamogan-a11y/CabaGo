@@ -462,7 +462,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                             ),
                                             const SizedBox(height: 18),
                                           ],
-                                          TabFadeSlide(
+                                          TabZoomFade(
                                             tabKey: _tab,
                                             child: Column(
                                               children: [

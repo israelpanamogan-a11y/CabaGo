@@ -776,15 +776,18 @@ class AuthShell extends StatelessWidget {
 // ---------------------------------------------------------------------
 
 
-/// Shared tab transition: fade + slide-in over `Motion.base`.
+/// Shared tab transition: the Material page transition's motion, applied to
+/// content instead of a route.
 ///
-/// Used by every tabbed portal (customer DashShell, owner, rider, admin)
-/// so switching tabs anywhere slides the *content only* — the sidebar,
-/// top bar, and bottom nav stay put. Instant when reduced motion is on.
-/// The incoming tab slides in from the bottom-right (40px right, 60px
-/// down) while fading — big enough to notice in a screen recording.
-class TabFadeSlide extends StatelessWidget {
-  const TabFadeSlide({
+/// Sidebar tabs inside a persistent shell (`StatefulShellRoute`) are not
+/// route pushes, so there is no `MaterialPageRoute` to animate them - but
+/// they should still feel like one. This reproduces the zoom page
+/// transition (`ZoomPageTransitionsBuilder`): the incoming tab fades in
+/// while scaling from 94% to full size, and the outgoing tab fades out
+/// while scaling back down. Only the content moves; the sidebar, top bar
+/// and bottom nav stay put. Instant when reduced motion is on.
+class TabZoomFade extends StatelessWidget {
+  const TabZoomFade({
     super.key,
     required this.tabKey,
     required this.child,
@@ -792,6 +795,10 @@ class TabFadeSlide extends StatelessWidget {
 
   final String tabKey;
   final Widget child;
+
+  /// The zoom page transition's scale: 0.85 in Flutter's own builder. A
+  /// gentler 0.94 reads better for a full-height page swap.
+  static const double _scaleFrom = 0.94;
 
   @override
   Widget build(BuildContext context) {
@@ -812,9 +819,8 @@ class TabFadeSlide extends StatelessWidget {
             CurvedAnimation(parent: animation, curve: Motion.baseCurve);
         return FadeTransition(
           opacity: curved,
-          child: SlideTransition(
-            position: curved
-                .drive(Tween<Offset>(begin: const Offset(0.08, 0.12), end: Offset.zero)),
+          child: ScaleTransition(
+            scale: curved.drive(Tween<double>(begin: _scaleFrom, end: 1)),
             child: child,
           ),
         );
@@ -904,11 +910,11 @@ class _DashShellState extends State<DashShell> {
         final rawContent = widget.children[widget.current]?.builder(context) ??
             const SizedBox.shrink();
 
-        // Tab content transition (see TabFadeSlide): the rail/top bar stay
-        // put; only the content column animates, so Discover -> Orders feels
-        // like a slide, not a full-page reload. Instant under reduced motion.
+        // Tab content transition (see TabZoomFade): the rail/top bar stay
+        // put; only the content column animates, with the same zoom + fade
+        // the Material page transition uses. Instant under reduced motion.
         final animatedContent =
-            TabFadeSlide(tabKey: widget.current, child: rawContent);
+            TabZoomFade(tabKey: widget.current, child: rawContent);
 
         if (!wide) {
           // Tablet/mobile: no rail. The top bar stays (it is the only thing

@@ -32,7 +32,6 @@ import "../../features/shared/screens/landing_screen.dart";
 import "../../features/admin/screens/admin_screen.dart";
 import "../../features/rider/screens/rider_screen.dart";
 import "../../features/owner/screens/owner_screen.dart";
-import "../theme/app_tokens.dart";
 import "page_transitions.dart";
 
 /// Home route per role (where triggers send people back).
@@ -108,33 +107,34 @@ final routerProvider = Provider<GoRouter>((ref) {
       return _authRedirect(auth, state.matchedLocation);
     },
     routes: [
+      // Every route is a MaterialPage, so navigation always uses the same
+      // Material page transition (see page_transitions.dart).
       GoRoute(
         path: "/",
-        pageBuilder: (_, state) => fadeUpPage(const LandingScreen(), state),
+        pageBuilder: (_, state) => materialPage(const LandingScreen(), state),
       ),
       GoRoute(
         path: "/login",
-        pageBuilder: (_, state) => fadeUpPage(const LoginScreen(), state),
+        pageBuilder: (_, state) => materialPage(const LoginScreen(), state),
       ),
       GoRoute(
         path: "/register",
-        pageBuilder: (_, state) => fadeUpPage(const RegisterScreen(), state),
+        pageBuilder: (_, state) => materialPage(const RegisterScreen(), state),
       ),
       GoRoute(
         path: "/forgot-password",
         pageBuilder: (_, state) =>
-            fadeUpPage(const ForgotPasswordScreen(), state),
+            materialPage(const ForgotPasswordScreen(), state),
       ),
       GoRoute(
         path: "/privacy-notice",
         pageBuilder: (_, state) =>
-            fadeUpPage(const PrivacyNoticeScreen(), state),
+            materialPage(const PrivacyNoticeScreen(), state),
       ),
-      // Persistent shell: Discover / My orders / Favorites & profile are
-      // StatefulShell branches sharing one DashShell, so the nav bar stays
-      // put and the content slides between tabs (see DashboardShell).
-      // Branch roots use NoTransitionPage — the slide comes from the
-      // shell's TabFadeSlide; nested pushes keep their own transitions.
+      // Persistent shell: Discover / My orders / Favorites & profile share
+      // one DashShell, so the rail and top bar stay put. Tab switches are not
+      // route pushes - TabZoomFade gives them the same zoom + fade as the
+      // Material page transition; pushes inside a branch are Material pages.
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => DashboardShell(
           navigationShell: navigationShell,
@@ -144,26 +144,25 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [
             GoRoute(
               path: "/dashboard",
-              pageBuilder: (_, state) => fadeThroughPage(
+              pageBuilder: (_, state) => materialPage(
                 const DiscoverScreen(),
                 state,
               ),
               routes: [
                 GoRoute(
-                  // Shared-element Hero on the restaurant photo + slide-in (§3b).
                   path: "restaurant/:id",
-                  pageBuilder: (_, state) => slideRightPage(
+                  pageBuilder: (_, state) => materialPage(
                     RestaurantScreen(
-                      restaurantId: int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
+                      restaurantId:
+                          int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
                     ),
                     state,
                   ),
                 ),
                 GoRoute(
-                  // Slide from right (§3b): checkout is a forward push.
                   path: "checkout",
                   pageBuilder: (_, state) =>
-                      slideRightPage(const CheckoutScreen(), state),
+                      materialPage(const CheckoutScreen(), state),
                 ),
               ],
             ),
@@ -171,22 +170,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [
             GoRoute(
               path: "/dashboard/orders",
-              pageBuilder: (_, state) => fadeThroughPage(
+              pageBuilder: (_, state) => materialPage(
                 const OrdersScreen(),
                 state,
               ),
               routes: [
-                // Order placed: fade-through with the slow token so the
-                // tracker has a beat to settle (§3b "success checkmark").
                 GoRoute(
                   path: ":id",
-                  pageBuilder: (_, state) => fadeThroughPage(
+                  pageBuilder: (_, state) => materialPage(
                     TrackingScreen(
                       orderId:
                           int.tryParse(state.pathParameters["id"] ?? "") ?? 0,
                     ),
                     state,
-                    token: Motion.slow,
                   ),
                 ),
               ],
@@ -195,7 +191,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [
             GoRoute(
               path: "/dashboard/profile",
-              pageBuilder: (_, state) => fadeThroughPage(
+              pageBuilder: (_, state) => materialPage(
                 const ProfileScreen(),
                 state,
               ),
@@ -205,18 +201,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: "/owner",
-        pageBuilder: (_, state) =>
-            fadeThroughPage(const OwnerScreen(), state),
+        pageBuilder: (_, state) => materialPage(const OwnerScreen(), state),
       ),
       GoRoute(
         path: "/rider",
-        pageBuilder: (_, state) =>
-            fadeThroughPage(const RiderScreen(), state),
+        pageBuilder: (_, state) => materialPage(const RiderScreen(), state),
       ),
       GoRoute(
         path: "/admin",
-        pageBuilder: (_, state) =>
-            fadeThroughPage(const AdminScreen(), state),
+        pageBuilder: (_, state) => materialPage(const AdminScreen(), state),
       ),
     ],
   );

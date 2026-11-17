@@ -213,7 +213,7 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                     const EdgeInsets.fromLTRB(24, 20, 24, 40),
                                 // Shared tab transition: fade + slide
                                 // (instant under Reduce motion).
-                                child: TabFadeSlide(
+                                child: TabZoomFade(
                                   tabKey: "owner-tab-$_tab",
                                   child: _tab == "overview"
                                       ? _OverviewTab(

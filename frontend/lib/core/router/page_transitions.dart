@@ -1,96 +1,46 @@
-/// CustomTransitionPage helpers implementing the PLAN §3b motion table.
+/// One page transition for the whole app: the Material page transition.
 ///
-/// Every navigation class gets exactly one transition:
-///   • auth pages (landing ↔ login ↔ register): fade + 12 px upward slide
-///   • discover → restaurant: shared-element Hero photo + slide from right
-///   • restaurant → checkout (and other forward pushes): slide from right
-///   • checkout → tracking (order placed): fade-through, slow
-///   • everything else (shells, orders, profile, portals): fade-through
+/// Every route is built with [MaterialPage], so go_router hands Flutter a
+/// page whose route mixes in `MaterialRouteTransitionMixin` - exactly the
+/// machinery `Navigator.push(MaterialPageRoute(...))` uses. The transition
+/// itself comes from `Theme.pageTransitionsTheme`, and `AppTheme.light()`
+/// pins that to `ZoomPageTransitionsBuilder` on every platform, so web,
+/// desktop, Android and iOS all animate the same way instead of changing
+/// with the target platform.
 ///
-/// Motion is gated: with the user's Reduce motion switch on (persisted in
-/// `motion_prefs.dart`) the transition duration collapses to zero; with
-/// the OS reduced-motion setting on (`MediaQuery.disableAnimations`) the
-/// builder short-circuits to an instant cut. Both paths keep navigation
-/// working — they just don't animate.
+/// Reduced motion still wins, two ways:
+///   * the OS setting (`AccessibilityFeatures.disableAnimations`) is honoured
+///     by Flutter's own animation controllers, and
+///   * the in-app "Reduce motion" switch ([MotionPrefs]) turns the page into
+///     a [NoTransitionPage] - an instant cut.
+///
+/// Sidebar tabs inside a persistent shell are not route pushes; `TabZoomFade`
+/// (in `features/shared/widgets/layout.dart`) reproduces this same zoom +
+/// fade for them so every navigation in the app looks the same.
 library;
 
 import "package:flutter/material.dart";
 import "package:go_router/go_router.dart";
 
-import "../theme/app_tokens.dart";
 import "../theme/motion_prefs.dart";
 
-/// User-switched reduced motion zeroes the duration; the OS-level gate is
-/// checked again inside each builder (it needs a build context).
-Duration _dur(Duration token) =>
-    MotionPrefs.reduced.value ? Duration.zero : token;
-
-/// Fade + 12 px upward slide — landing / login / register.
-CustomTransitionPage<T> fadeUpPage<T>(Widget child, GoRouterState state) =>
-    CustomTransitionPage<T>(
+/// The page builder every `GoRoute` uses.
+Page<T> materialPage<T>(Widget child, GoRouterState state) => materialPageFor<T>(
+      child,
       key: state.pageKey,
-      child: child,
-      transitionDuration: _dur(Motion.base),
-      transitionsBuilder: (context, animation, secondaryAnimation, node) {
-        if (MotionPrefs.gate(context)) {
-          return FadeTransition(opacity: animation, child: node);
-        }
-        final curved = CurvedAnimation(parent: animation, curve: Motion.baseCurve);
-        return FadeTransition(
-          opacity: curved,
-          child: AnimatedBuilder(
-            animation: curved,
-            builder: (context, _) => Transform.translate(
-              offset: Offset(0, 12 * (1 - curved.value)),
-              child: node,
-            ),
-          ),
-        );
-      },
+      reduced: MotionPrefs.reduced.value,
     );
 
-/// Slide in from the right — restaurant/checkout style forward pushes.
-CustomTransitionPage<T> slideRightPage<T>(Widget child, GoRouterState state) =>
-    CustomTransitionPage<T>(
-      key: state.pageKey,
-      child: child,
-      transitionDuration: _dur(Motion.base),
-      transitionsBuilder: (context, animation, secondaryAnimation, node) {
-        if (MotionPrefs.gate(context)) {
-          return FadeTransition(opacity: animation, child: node);
-        }
-        final curved = CurvedAnimation(parent: animation, curve: Motion.baseCurve);
-        return SlideTransition(
-          position: curved.drive(
-              Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)),
-          child: node,
-        );
-      },
-    );
-
-/// Fade-through (fade + gentle scale-up) — shells, dashboards, portals.
-/// Pass [token] = `Motion.slow` for the checkout → tracking jump so the
-/// tracker has a beat to settle after an order is placed.
-CustomTransitionPage<T> fadeThroughPage<T>(
-  Widget child,
-  GoRouterState state, {
-  Duration token = Motion.base,
-}) =>
-    CustomTransitionPage<T>(
-      key: state.pageKey,
-      child: child,
-      transitionDuration: _dur(token),
-      transitionsBuilder: (context, animation, secondaryAnimation, node) {
-        if (MotionPrefs.gate(context)) {
-          return FadeTransition(opacity: animation, child: node);
-        }
-        final curved = CurvedAnimation(parent: animation, curve: Motion.slowCurve);
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: curved.drive(Tween<double>(begin: 0.94, end: 1)),
-            child: node,
-          ),
-        );
-      },
-    );
+/// Pure page builder: [MaterialPage] normally, [NoTransitionPage] when the
+/// user asked for reduced motion. Split out so it can be tested without
+/// constructing a [GoRouterState].
+Page<T> materialPageFor<T>(
+  Widget child, {
+  required LocalKey key,
+  required bool reduced,
+}) {
+  if (reduced) {
+    return NoTransitionPage<T>(key: key, child: child);
+  }
+  return MaterialPage<T>(key: key, child: child);
+}
