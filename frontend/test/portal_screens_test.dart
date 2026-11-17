@@ -531,6 +531,61 @@ void main() {
     await _teardown(tester, container);
   });
 
+  testWidgets("edit-dish dialog renders without overflow", (tester) async {
+    setViewport(tester, const Size(1440, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Menu"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text("Edit").first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Edit dish"), findsOneWidget);
+    expect(find.text("Dish name"), findsOneWidget);
+    expect(find.text("Description"), findsOneWidget);
+    expect(find.text("Photo"), findsOneWidget);
+    expect(find.text("Add photo"), findsOneWidget);
+    expect(find.text("Cancel"), findsOneWidget);
+    expect(find.text("Save dish"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("edit-dish dialog fits a phone width", (tester) async {
+    setViewport(tester, const Size(420, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Menu"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text("Edit").first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Edit dish"), findsOneWidget);
+    expect(find.text("Save dish"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
   testWidgets("restaurant reviews renders the mock's cards without overflow",
       (tester) async {
     setViewport(tester, const Size(1440, 900));

@@ -1382,74 +1382,105 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return Dialog(
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Text(widget.existing == null ? "New dish" : "Edit dish",
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(widget.existing == null ? "New dish" : "Edit dish",
+                  style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.02)),
+              const SizedBox(height: 18),
               _Field(controller: _name, label: "Dish name", hint: "Salmon sunshine bowl"),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               _Field(
                   controller: _description,
                   label: "Description",
-                  hint: "Lemon rice · 620 cal"),
-              const SizedBox(height: 10),
-              _Field(controller: _price, label: "Price (₱, optional)", hint: "245", isNumber: true),
-              const SizedBox(height: 10),
-              _Field(controller: _tag, label: "Tag pill (optional)", hint: "BESTSELLER"),
+                  hint: "Lemon rice · citrus glaze · 620 cal",
+                  maxLines: 4),
               const SizedBox(height: 14),
+              _priceAndTag(),
+              const SizedBox(height: 14),
+              const Text("Photo",
+                  style:
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
               // P5: dish photo — preview + picker.
               Row(
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: FoodImage(url: _imageUrl, width: 44, height: 44),
+                    borderRadius: BorderRadius.circular(12),
+                    child: FoodImage(url: _imageUrl, width: 72, height: 72),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _uploadingImg ? null : _uploadImg,
-                      icon: _uploadingImg
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: AppColors.brand))
-                          : const Icon(Icons.photo_camera_rounded, size: 15),
-                      label: Text(
-                          _uploadingImg
-                              ? "Uploading…"
-                              : (_imageUrl == null
-                                  ? "Add photo"
-                                  : "Change photo"),
-                          style: const TextStyle(fontSize: 12.5)),
-                    ),
+                  const SizedBox(width: 14),
+                  CabagoButton(
+                    label: _uploadingImg
+                        ? "Uploading…"
+                        : (_imageUrl == null ? "Add photo" : "Change photo"),
+                    style: CabagoButtonStyle.ghost,
+                    small: true,
+                    icon: Icons.photo_camera_rounded,
+                    onPressed: _uploadingImg ? null : _uploadImg,
                   ),
                 ],
               ),
+              const SizedBox(height: 22),
+              _footer(),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
+    );
+  }
+
+  /// Price and tag sit side by side, and stack on a narrow dialog.
+  Widget _priceAndTag() {
+    final price = _Field(
+        controller: _price,
+        label: "Price (₱, optional)",
+        hint: "245",
+        isNumber: true);
+    final tag = _Field(
+        controller: _tag, label: "Tag pill (optional)", hint: "BESTSELLER");
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 380) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [price, const SizedBox(height: 14), tag],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: price),
+          const SizedBox(width: 14),
+          Expanded(child: tag),
+        ],
+      );
+    });
+  }
+
+  Widget _footer() {
+    return Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        CabagoButton(
+          label: "Cancel",
+          style: CabagoButtonStyle.ghost,
           onPressed: () => Navigator.pop(context, false),
-          child: const Text("Cancel"),
         ),
-        ElevatedButton(
-          onPressed: _save,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.brand,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text("Save dish"),
-        ),
+        CabagoButton(label: "Save dish", onPressed: _save),
       ],
     );
   }
@@ -1461,27 +1492,49 @@ class _Field extends StatelessWidget {
     required this.label,
     required this.hint,
     this.isNumber = false,
+    this.maxLines = 1,
   });
 
   final TextEditingController controller;
   final String label;
   final String hint;
   final bool isNumber;
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: isNumber ? TextInputType.number : null,
-      style: const TextStyle(fontSize: 13.5),
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        isDense: true,
-        floatingLabelStyle: const TextStyle(color: AppColors.brand),
-        focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: AppColors.brand)),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // The mock puts a bold label above a plain bordered field.
+        Text(label,
+            style: const TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          keyboardType: isNumber ? TextInputType.number : null,
+          maxLines: maxLines,
+          style: const TextStyle(fontSize: 13.5),
+          decoration: InputDecoration(
+            hintText: hint,
+            isDense: true,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13.5),
+            border: _border(),
+            enabledBorder: _border(),
+            focusedBorder: _border(color: AppColors.brand),
+          ),
+        ),
+      ],
+    );
+  }
+
+  OutlineInputBorder _border({Color color = AppColors.line}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      borderSide: BorderSide(color: color),
     );
   }
 }
