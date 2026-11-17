@@ -13,6 +13,12 @@ os.environ.setdefault("MAINTENANCE_INTERVAL_SECONDS", "0")
 # cost (12) the run takes ~15 minutes. Four rounds keeps the same API
 # and the same hashes - just cheap.
 os.environ.setdefault("BCRYPT_ROUNDS", "4")
+# Never touch a real mail server during tests, even if the developer's
+# backend/.env has SMTP filled in for the demo. An explicit empty host wins
+# over the .env value, so every code goes to backend/outbox instead.
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_PASSWORD"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

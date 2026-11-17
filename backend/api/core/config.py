@@ -61,6 +61,18 @@ class Settings(BaseSettings):
     # --- business defaults (DB app_settings wins when present) ---
     service_fee_default: float = 45.00
 
+    # --- email (SMTP) ---------------------------------------------
+    # Optional. pydantic reads these straight from backend/.env, which
+    # matters because nothing loads .env into os.environ. When host, user
+    # and password are all set, codes are mailed for real; otherwise they
+    # land in backend/outbox and the dev code panel stays available
+    # outside production.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+
     # --- maintenance loop ---
     # Background order auto-cancel / rider alert runner. 0 disables it
     # (tests set MAINTENANCE_INTERVAL_SECONDS=0).

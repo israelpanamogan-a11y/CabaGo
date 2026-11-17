@@ -17,11 +17,11 @@ Handout §6.3 - every email states:
 from __future__ import annotations
 
 import logging
-import os
 import smtplib
 from email.message import EmailMessage
 from pathlib import Path
 
+from ..core.config import get_settings
 from ..core.seed_values import OTP_EXPIRY_MINUTES, STUDENT_NUMBER
 
 logger = logging.getLogger("cabago.email")
@@ -37,12 +37,15 @@ IGNORE_LINE = (
 
 
 def _smtp_config() -> dict[str, str | int | None]:
+    # Read through Settings, not os.getenv: pydantic loads backend/.env and
+    # nothing copies those keys into os.environ.
+    settings = get_settings()
     return {
-        "host": os.getenv("SMTP_HOST"),
-        "port": int(os.getenv("SMTP_PORT", "587")),
-        "user": os.getenv("SMTP_USER"),
-        "password": os.getenv("SMTP_PASSWORD"),
-        "from": os.getenv("SMTP_FROM") or os.getenv("SMTP_USER"),
+        "host": settings.smtp_host,
+        "port": settings.smtp_port,
+        "user": settings.smtp_user,
+        "password": settings.smtp_password,
+        "from": settings.smtp_from or settings.smtp_user,
     }
 
 
@@ -61,8 +64,6 @@ def expose_codes() -> bool:
     """
     if smtp_configured():
         return False
-    from ..core.config import get_settings
-
     return not get_settings().is_production
 
 
