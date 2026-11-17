@@ -685,6 +685,11 @@ class _OwnerOrderCard extends StatelessWidget {
     final canCancel = OrderStatusMeta.canCancel(status, "restaurant") &&
         status != OrderStatus.cancelled;
 
+    // The kitchen knows the customer by name (or, for a guest order, by the
+    // first letter of whatever we have) — the mock shows it in an avatar.
+    final customer = (order.customerName ?? "").trim();
+    final initial = customer.isEmpty ? "#" : customer.characters.first.toUpperCase();
+
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(18),
@@ -701,132 +706,151 @@ class _OwnerOrderCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ---- who + status + total (mock) ------------------------------
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                    color: AppColors.brandSoft, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: Text(initial,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brand)),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text("#${order.id} · ${order.restaurantName}",
-                        style: const TextStyle(
-                            fontSize: 14.5, fontWeight: FontWeight.w800)),
-                    if (order.customerNote != null &&
-                        order.customerNote!.isNotEmpty)
-                      Text("Note: ${order.customerNote}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, color: AppColors.inkSoft)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            "#${order.id}"
+                            "${customer.isEmpty ? "" : " · $customer"}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        if (highlight) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.brand,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text("NEW",
+                                style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: .5)),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      order.address?.oneLine ??
+                          "Delivery address appears on the order.",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AppColors.muted),
+                    ),
                   ],
                 ),
               ),
-              if (highlight) ...[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text("NEW",
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          letterSpacing: .5)),
-                ),
-                const SizedBox(width: 8),
-              ],
-              StatusPill(label: status.label, color: status.pillColor, small: true),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  StatusPill(
+                      label: status.label, color: status.pillColor, small: true),
+                  const SizedBox(height: 6),
+                  Text(peso(order.total),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w800)),
+                ],
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          // --- IT 107 system field: food-safety warning ---------------
-          // The customer told us at registration that they cannot eat
-          // something. The kitchen must see it before it cooks.
-          if (order.customerContext.hasAllergies)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: AppColors.errorBg,
-                  borderRadius: BorderRadius.circular(AppRadius.field),
-                  border: Border.all(color: AppColors.errorLine),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        size: 16, color: AppColors.errorInk),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Text(
-                            "Allergy warning: ",
-                            style: TextStyle(
+          const SizedBox(height: 14),
+          // ---- the bag (mock's cream box) -------------------------------
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final item in order.items)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      "${item.name ?? "Item"} ×${item.quantity}",
+                      style: const TextStyle(fontSize: 13.5, height: 1.45),
+                    ),
+                  ),
+                if (order.customerNote != null &&
+                    order.customerNote!.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text("Note: ${order.customerNote}",
+                      style: const TextStyle(
+                          fontSize: 12.5,
+                          fontStyle: FontStyle.italic,
+                          color: AppColors.inkSoft,
+                          height: 1.45)),
+                ],
+                // --- IT 107 system field: food-safety warning -------------
+                // The customer told us at registration that they cannot eat
+                // something. The kitchen must see it before it cooks.
+                if (order.customerContext.hasAllergies)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(Icons.warning_amber_rounded,
+                              size: 15, color: AppColors.errorInk),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            "Allergy warning: "
+                            "${order.customerContext.allergies}",
+                            style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.errorInk,
-                                height: 1.4),
+                                height: 1.45),
                           ),
-                          Expanded(
-                            child: Text(
-                              order.customerContext.allergies!,
-                              style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.errorInk,
-                                  height: 1.4),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+              ],
             ),
-          ...order.items.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    Text("${item.quantity}×",
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.brand)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(item.name ?? "",
-                          style: const TextStyle(fontSize: 13)),
-                    ),
-                    Text(pesoCompact(item.unitPrice * item.quantity),
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700)),
-                  ],
-                ),
-              )),
-          const SizedBox(height: 8),
-          const Divider(color: AppColors.line),
-          Row(
-            children: [
-              Text(formatRelative(order.placedAt),
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.muted)),
-              const Spacer(),
-              Text(peso(order.total),
-                  style: const TextStyle(
-                      fontSize: 14.5, fontWeight: FontWeight.w800)),
-            ],
           ),
           if (status == OrderStatus.pending && order.acceptBy != null)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: 10),
               child: Text(
-                  "⏳ Auto-cancels at ${formatClock(order.acceptBy)}"
+                  "Auto-cancels at ${formatClock(order.acceptBy)}"
                   " if it isn't accepted",
                   style: const TextStyle(
                       fontSize: 11.5,
@@ -834,26 +858,35 @@ class _OwnerOrderCard extends StatelessWidget {
                       color: AppColors.errorInk)),
             ),
           if (next != null || canCancel) ...[
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            const SizedBox(height: 14),
+            // ---- actions (mock: the primary move on the left) ----------
+            // A Wrap so a long label ("Mark ready for pickup") stacks under
+            // the primary move on a phone instead of running off the card.
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
-                if (canCancel)
+                if (next != null)
                   CabagoButton(
-                    label: status == OrderStatus.pending ? "Reject" : "Cancel",
-                    style: CabagoButtonStyle.dangerGhost,
-                    small: true,
-                    onPressed: onCancel,
-                  ),
-                if (next != null) ...[
-                  const SizedBox(width: 10),
-                  CabagoButton(
-                    label:
-                        (next == OrderStatus.accepted ? "Accept order" : next.label),
+                    label: next == OrderStatus.accepted
+                        ? "Accept order"
+                        : next == OrderStatus.readyForPickup
+                            ? "Mark ready for pickup"
+                            : next.label,
                     small: true,
                     onPressed: onAdvance,
                   ),
-                ],
+                if (canCancel)
+                  CabagoButton(
+                    label: status == OrderStatus.pending
+                        ? "Reject order"
+                        : "Cancel",
+                    style: status == OrderStatus.pending
+                        ? CabagoButtonStyle.dangerGhost
+                        : CabagoButtonStyle.ghost,
+                    small: true,
+                    onPressed: onCancel,
+                  ),
               ],
             ),
           ],

@@ -480,6 +480,7 @@ class OrderModel {
     required this.id,
     required this.restaurantName,
     this.restaurantImage,
+    this.customerName,
     this.address,
     required this.status,
     required this.subtotal,
@@ -504,6 +505,9 @@ class OrderModel {
   final int id;
   final String restaurantName;
   final String? restaurantImage;
+
+  /// Who the order is for — the kitchen greets them by name at the counter.
+  final String? customerName;
   final AddressModel? address;
   final String status;
   final num subtotal;
@@ -558,6 +562,7 @@ class OrderModel {
       restaurantImage: m["restaurant"] is Map
           ? m["restaurant"]["image_url"] as String?
           : null,
+      customerName: m["customer_name"] as String?,
       address: m["address"] is Map
           ? AddressModel.fromMap((m["address"] as Map).cast<String, dynamic>())
           : null,

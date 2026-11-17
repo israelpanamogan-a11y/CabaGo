@@ -86,6 +86,7 @@ Map<String, dynamic> _order({
 }) =>
     {
       "id": id,
+      "customer_name": "Casey Grandma",
       "restaurant": {"name": restaurant},
       "status": status,
       "subtotal": total - 45,
@@ -315,7 +316,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text("Orders"), findsWidgets);
-    expect(find.text("#12 · The Good Bowl"), findsOneWidget);
+    expect(find.text("#12 · Casey Grandma"), findsOneWidget);
     expect(find.text("Accept order"), findsOneWidget);
 
     await _teardown(tester, container);
@@ -346,8 +347,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(tester.takeException(), isNull);
-    expect(find.text("#12 · The Good Bowl"), findsOneWidget);
+    expect(find.text("#12 · Casey Grandma"), findsOneWidget);
 
     await _teardown(tester, container);
   });
 }
+

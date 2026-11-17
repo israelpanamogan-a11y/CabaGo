@@ -367,6 +367,7 @@ void main() {
     fake.can("GET", "/orders", () => {
       "items": [{
         "id": 12,
+        "customer_name": "Casey Grandma",
         "restaurant": {"name": "The Good Bowl"},
         "status": "pending",
         "subtotal": 555,
@@ -410,7 +411,7 @@ void main() {
     await tester.tap(find.text("Incoming orders").first);
     await tester.pumpAndSettle();
 
-    expect(find.text("#12 · The Good Bowl"), findsOneWidget);
+    expect(find.text("#12 · Casey Grandma"), findsOneWidget);
     expect(find.text("Accept order"), findsOneWidget);
     expect(find.text("Pending").first, findsOneWidget);
     // Accepting PATCHes /orders/12/status — verified live on the device.
