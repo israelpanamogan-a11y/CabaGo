@@ -338,111 +338,128 @@ class PortalTopBar extends StatelessWidget {
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
-      child: Row(
-        children: [
-          // The breadcrumb may be long, so it gives way first.
-          Flexible(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(portal,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
-                ),
-                const SizedBox(width: 8),
-                const Icon(Icons.chevron_right_rounded,
-                    size: 16, color: AppColors.muted),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(current,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ),
-          ),
-          const Spacer(),
-          if (trailing != null) ...[trailing!, const SizedBox(width: 14)],
-          // The search field shrinks before anything else does.
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Container(
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(color: AppColors.line),
-                ),
+      child: LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth;
+        // Narrow headers drop the breadcrumb and the name instead of
+        // squeezing them to a few pixels.
+        final showBreadcrumb = w > 700;
+        final showName = w > 560;
+        // Exactly ONE child flexes (the search box). A Row that divides
+        // the leftover space between several Flexible children can round
+        // itself into a half-pixel overflow; this one cannot.
+        return Row(
+          children: [
+            if (showBreadcrumb) ...[
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: w * 0.34),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.search_rounded,
-                        size: 17, color: AppColors.muted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: searchController,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (v) => onSearch(v.trim()),
-                        style: const TextStyle(fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: searchHint,
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
+                    Flexible(
+                      child: Text(portal,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13.5, color: AppColors.muted)),
                     ),
-                    if (searching)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else if (onClearSearch != null &&
-                        searchController.text.isNotEmpty)
-                      GestureDetector(
-                        onTap: onClearSearch,
-                        child: const Icon(Icons.close_rounded,
-                            size: 15, color: AppColors.muted),
-                      ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 16, color: AppColors.muted),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(current,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 18),
-          if (identityName != null) ...[
-            Container(
-              width: 32,
-              height: 32,
-              decoration:
-                  BoxDecoration(color: identityColor, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: Text(
-                identityInitial ?? identityName!.characters.first.toUpperCase(),
-                style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white),
+              const SizedBox(width: 16),
+            ],
+            if (trailing != null) ...[trailing!, const SizedBox(width: 14)],
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.search_rounded,
+                            size: 17, color: AppColors.muted),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: searchController,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (v) => onSearch(v.trim()),
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: searchHint,
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        if (searching)
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else if (onClearSearch != null &&
+                            searchController.text.isNotEmpty)
+                          GestureDetector(
+                            onTap: onClearSearch,
+                            child: const Icon(Icons.close_rounded,
+                                size: 15, color: AppColors.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(identityName!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+            const SizedBox(width: 14),
+            if (identityName != null) ...[
+              Container(
+                width: 32,
+                height: 32,
+                decoration:
+                    BoxDecoration(color: identityColor, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: Text(
+                  identityInitial ?? identityName!.characters.first.toUpperCase(),
                   style: const TextStyle(
-                      fontSize: 13.5, fontWeight: FontWeight.w700)),
-            ),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white),
+                ),
+              ),
+              if (showName) ...[
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: w * 0.18),
+                  child: Text(identityName!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ],
           ],
-        ],
-      ),
+        );
+      }),
     );
   }
 }
