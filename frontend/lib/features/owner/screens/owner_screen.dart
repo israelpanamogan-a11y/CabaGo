@@ -66,6 +66,16 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
   String get _restaurantName =>
       (_restaurant?["name"] as String?) ?? "Your restaurant";
 
+  /// "<name> · <tagline>" — the line under the Overview headline.
+  String get _restaurantSubtitle {
+    final name = _restaurantName;
+    final tagline = (_restaurant?["description"] as String?)?.trim();
+    if (tagline != null && tagline.isNotEmpty) return "$name · $tagline";
+    final cuisine = (_restaurant?["cuisine"] as String?)?.trim();
+    if (cuisine != null && cuisine.isNotEmpty) return "$name · $cuisine";
+    return name;
+  }
+
   String get _restaurantInitial {
     final name = _restaurantName;
     return name.isEmpty ? "R" : name.characters.first.toUpperCase();
@@ -155,7 +165,6 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                               identityName: _restaurantName,
                               identityInitial: _restaurantInitial,
                               identityColor: AppColors.accentRestaurant,
-                              trailing: _refreshButton(),
                             ),
                             // mobile tab switcher
                             if (!wide)
@@ -208,7 +217,14 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                 child: TabFadeSlide(
                                   tabKey: "owner-tab-$_tab",
                                   child: _tab == "overview"
-                                      ? const _OverviewTab()
+                                      ? _OverviewTab(
+                                          subtitle: _restaurantSubtitle,
+                                          onRefresh: _reload,
+                                          onNewDish: () =>
+                                              setState(() => _tab = "menu"),
+                                          onViewOrders: () =>
+                                              setState(() => _tab = "orders"),
+                                        )
                                       : _tab == "orders"
                                           ? _OrdersPortal(
                                               restaurantName:
@@ -332,32 +348,6 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _refreshButton() {
-    return GestureDetector(
-      onTap: _reload,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.refresh_rounded, size: 15, color: AppColors.ink),
-            SizedBox(width: 6),
-            Text("Refresh",
-                style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink)),
-          ],
-        ),
       ),
     );
   }
@@ -594,12 +584,35 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text("Incoming orders",
-            style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 4),
-        Text("Accept, cook, and send them to the riders.",
-            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+        // ---- header + the mock's own Refresh (no top-bar refresh) -----
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Incoming orders",
+                      style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.02)),
+                  SizedBox(height: 4),
+                  Text("Accept, cook, and send them to the riders.",
+                      style: TextStyle(
+                          fontSize: 13.5, color: AppColors.muted)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            CabagoButton(
+              label: "Refresh",
+              style: CabagoButtonStyle.ghost,
+              icon: Icons.refresh_rounded,
+              onPressed: _loading ? null : () => _load(),
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
         Wrap(
           spacing: 10,
@@ -1823,7 +1836,21 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
 // =====================================================================
 
 class _OverviewTab extends StatefulWidget {
-  const _OverviewTab();
+  const _OverviewTab({
+    required this.subtitle,
+    required this.onRefresh,
+    required this.onNewDish,
+    required this.onViewOrders,
+  });
+
+  /// "<name> · <tagline>" under the headline.
+  final String subtitle;
+
+  /// Reload the shell's own restaurant copy (name, hours, menu).
+  final Future<void> Function() onRefresh;
+
+  final VoidCallback onNewDish;
+  final VoidCallback onViewOrders;
 
   @override
   State<_OverviewTab> createState() => _OverviewTabState();
@@ -1831,7 +1858,9 @@ class _OverviewTab extends StatefulWidget {
 
 class _OverviewTabState extends State<_OverviewTab> {
   Map<String, dynamic>? _stats;
+  List<OrderModel> _incoming = [];
   bool _loading = true;
+  bool _refreshing = false;
   String? _error;
 
   /// Quiet refresh every 12 s — the tiles stay current while the
@@ -1862,10 +1891,24 @@ class _OverviewTabState extends State<_OverviewTab> {
       });
     }
     try {
-      final data = await ApiClient.instance.get(ApiEndpoints.myRestaurantStats);
+      final results = await Future.wait([
+        ApiClient.instance.get(ApiEndpoints.myRestaurantStats),
+        // A few recent orders feed the "Incoming orders" card.
+        ApiClient.instance.get(ApiEndpoints.orders,
+            query: {"page": 1, "per_page": 6}),
+      ]);
       if (!mounted) return;
+      final orders = [
+        for (final e in (results[1]["items"] as List? ?? const []))
+          OrderModel.fromMap((e as Map).cast<String, dynamic>()),
+      ];
       setState(() {
-        _stats = Map<String, dynamic>.from(data as Map);
+        _stats = Map<String, dynamic>.from(results[0] as Map);
+        // "Incoming" means still in the kitchen → the plate is on it.
+        _incoming = [
+          for (final o in orders)
+            if (o.isCancellableFlow) o,
+        ].take(3).toList();
         _loading = false;
       });
     } catch (e) {
@@ -1877,210 +1920,616 @@ class _OverviewTabState extends State<_OverviewTab> {
     }
   }
 
+  /// The header's Refresh: the shell's restaurant copy + these numbers.
+  Future<void> _refresh() async {
+    setState(() => _refreshing = true);
+    await widget.onRefresh();
+    await _load(silent: true);
+    if (mounted) setState(() => _refreshing = false);
+  }
+
   int _num(String key) => (_stats?[key] as num?)?.toInt() ?? 0;
+
+  // The legend groups the kitchen's statuses the way the mock does.
+  List<(String, Color, int)> get _mix => [
+        ("Pending", AppColors.statusPending, _num("pending")),
+        ("Cooking", AppColors.statusPreparing,
+            _num("accepted") + _num("preparing") + _num("ready_for_pickup")),
+        ("On the way", AppColors.accentRider, _num("out_for_delivery")),
+        ("Delivered", AppColors.statusDelivered, _num("delivered")),
+        ("Cancelled", AppColors.statusCancelled, _num("cancelled")),
+      ];
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text("Overview",
-            style: const TextStyle(
-                fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 4),
-        Text("How the kitchen is doing, at a glance.",
-            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
-        const SizedBox(height: 18),
+        PortalEyebrow("Restaurant portal"),
+        const SizedBox(height: 8),
+        _header(),
+        const SizedBox(height: 20),
         if (_loading)
           const PanelSkeleton()
         else if (_error != null)
           Text(_error!,
               style: const TextStyle(fontSize: 13, color: AppColors.errorInk))
         else ...[
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
+          _statRow(),
+          const SizedBox(height: 14),
+          _weekAndMix(),
+          const SizedBox(height: 14),
+          _incomingAndMenu(),
+        ],
+      ],
+    );
+  }
+
+  // ---- headline + the page's own Refresh / New dish ------------------
+  Widget _header() {
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text("How the kitchen is doing, at a glance",
+            style: TextStyle(
+                fontSize: 27,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.03,
+                height: 1.15)),
+        const SizedBox(height: 6),
+        Text(widget.subtitle,
+            style: const TextStyle(fontSize: 13.5, color: AppColors.muted)),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        CabagoButton(
+          label: "Refresh",
+          style: CabagoButtonStyle.ghost,
+          icon: Icons.refresh_rounded,
+          onPressed: _refreshing ? null : _refresh,
+        ),
+        CabagoButton(label: "New dish", onPressed: widget.onNewDish),
+      ],
+    );
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 720) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [heading, const SizedBox(height: 14), actions],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(child: heading),
+          const SizedBox(width: 16),
+          actions,
+        ],
+      );
+    });
+  }
+
+  // ---- the four stat cards ------------------------------------------
+  Widget _statRow() {
+    final cards = <Widget>[
+      _OverviewStat(
+        icon: Icons.receipt_long_rounded,
+        value: "${_num("today_orders")}",
+        label: "Orders today",
+        sub: "${_num("open_orders")} still open",
+        surface: AppColors.brandSoft,
+        valueColor: AppColors.brand,
+        iconBg: Colors.white.withValues(alpha: .6),
+        border: false,
+      ),
+      _OverviewStat(
+        icon: Icons.payments_rounded,
+        value: peso(_num("revenue").toDouble()),
+        label: "Delivered revenue",
+        sub: "All delivered orders",
+        surface: AppColors.dark,
+        valueColor: Colors.white,
+        labelColor: Colors.white,
+        subColor: AppColors.darkText,
+        iconBg: Colors.white.withValues(alpha: .1),
+        iconFg: Colors.white,
+        border: false,
+      ),
+      _OverviewStat(
+        icon: Icons.star_rounded,
+        value:
+            "${(_stats?["rating"] as num?)?.toDouble().toStringAsFixed(1) ?? "0.0"} ★",
+        label: "Rating",
+        sub: "From ${_num("rating_count")} reviews",
+      ),
+      _OverviewStat(
+        icon: Icons.notifications_active_rounded,
+        value: "${_num("needs_accept")}",
+        label: "Needs you",
+        sub: "Incoming orders waiting",
+      ),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth;
+      final cols = w >= 880 ? 4 : (w >= 440 ? 2 : 1);
+      const gap = 14.0;
+      final cardW = (w - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final card in cards) SizedBox(width: cardW, child: card),
+        ],
+      );
+    });
+  }
+
+  // ---- "Orders this week" + "Order status mix" ----------------------
+  Widget _weekAndMix() {
+    final week = [
+      for (final v in (_stats?["week"] as List? ?? const []))
+        (v as num?)?.toInt() ?? 0,
+    ];
+    while (week.length < 7) {
+      week.add(0);
+    }
+    var peak = 1;
+    for (final v in week) {
+      if (v > peak) peak = v;
+    }
+    final todayIndex = DateTime.now().weekday - 1; // Mon = 0
+    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    final weekCard = _OverviewCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              _StatTile(
-                label: "Orders today",
-                value: "${_num("today_orders")}",
-                tint: AppColors.brand,
+              const Expanded(
+                child: Text("Orders this week",
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               ),
-              _StatTile(
-                label: "Delivered revenue",
-                value: peso(_num("revenue").toDouble()),
-                tint: AppColors.successInk,
-              ),
-              _StatTile(
-                label: "Needs you",
-                value: "${_num("needs_accept")}",
-                tint: _num("needs_accept") > 0
-                    ? AppColors.errorInk
-                    : AppColors.successInk,
-              ),
-              _StatTile(
-                label: "Rating",
-                value:
-                    "${_num("rating").toDouble().toStringAsFixed(1)} ★",
-                tint: AppColors.brand,
-                sub: "${_num("rating_count")} reviews",
-              ),
+              _SoftPill("${_num("today_orders")} today"),
             ],
           ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              boxShadow: AppShadows.soft,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 22),
+          SizedBox(
+            height: 148,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                const Text("Order status mix",
-                    style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                for (final (key, label) in const [
-                  ("pending", "Pending"),
-                  ("accepted", "Accepted"),
-                  ("preparing", "Cooking"),
-                  ("ready_for_pickup", "Ready for pickup"),
-                  ("out_for_delivery", "On the way"),
-                  ("delivered", "Delivered"),
-                  ("cancelled", "Cancelled"),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
+                for (var i = 0; i < 7; i++)
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        SizedBox(
-                          width: 120,
-                          child: Text(label,
-                              style: const TextStyle(
-                                  fontSize: 12.5, color: AppColors.inkSoft)),
-                        ),
-                        Expanded(
-                          child: Container(
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: AppColors.line,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                widthFactor: _mixFraction(key),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: key == "cancelled"
-                                        ? AppColors.errorInk
-                                        : AppColors.brand,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ),
+                        Container(
+                          height: 6 + (week[i] / peak) * 108,
+                          margin: const EdgeInsets.symmetric(horizontal: 5),
+                          decoration: BoxDecoration(
+                            color: i == todayIndex
+                                ? AppColors.brand
+                                : AppColors.brandSoft,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(8),
+                              bottom: Radius.circular(4),
                             ),
                           ),
                         ),
-                        SizedBox(
-                          width: 28,
-                          child: Text("${_num(key)}",
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800)),
-                        ),
+                        const SizedBox(height: 8),
+                        Text(i == todayIndex ? "Today" : dayNames[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: i == todayIndex
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: i == todayIndex
+                                    ? AppColors.brand
+                                    : AppColors.muted)),
                       ],
                     ),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              boxShadow: AppShadows.soft,
+        ],
+      ),
+    );
+
+    final mixCard = _OverviewCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text("Order status mix",
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          _MixBar(mix: _mix, total: _num("orders")),
+          const SizedBox(height: 16),
+          for (final (label, color, count) in _mix)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.inkSoft)),
+                  ),
+                  Text("$count",
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w800)),
+                ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("Menu health",
+        ],
+      ),
+    );
+
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 880) {
+        return Column(
+          children: [weekCard, const SizedBox(height: 14), mixCard],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 3, child: weekCard),
+          const SizedBox(width: 14),
+          Expanded(flex: 2, child: mixCard),
+        ],
+      );
+    });
+  }
+
+  // ---- "Incoming orders" + "Menu health" ----------------------------
+  Widget _incomingAndMenu() {
+    final incoming = _OverviewCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text("Incoming orders",
                     style:
-                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
-                Text(_menuHealthLine,
-                    style: const TextStyle(
-                        fontSize: 12.5, color: AppColors.muted)),
-              ],
-            ),
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
+              LinkArrow(label: "View all", onPressed: widget.onViewOrders),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_incoming.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8, bottom: 4),
+              child: Text("No incoming orders right now.",
+                  style: TextStyle(fontSize: 13, color: AppColors.muted)),
+            )
+          else
+            for (var i = 0; i < _incoming.length; i++) ...[
+              if (i > 0) const Divider(height: 22, color: AppColors.line),
+              _IncomingRow(order: _incoming[i]),
+            ],
+        ],
+      ),
+    );
+
+    final menu = _OverviewCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text("Menu health",
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 12),
+          _MenuHealthRow(
+            label: "Live dishes",
+            sub: "Shown to customers",
+            value: "${_num("menu_items") - _num("unavailable_items")}",
+          ),
+          const Divider(height: 22, color: AppColors.line),
+          _MenuHealthRow(
+            label: "Out of stock",
+            sub: "Mark things off when the kitchen runs dry.",
+            value: "${_num("unavailable_items")}",
+          ),
+          const Divider(height: 22, color: AppColors.line),
+          _MenuHealthRow(
+            label: "Missing photos",
+            sub: "Dishes without a photo sell less.",
+            value: "${_num("missing_photos")}",
           ),
         ],
-      ],
+      ),
     );
-  }
 
-  double _mixFraction(String key) {
-    final total = _num("orders");
-    if (total <= 0) return 0;
-    return (_num(key) / total).clamp(0.0, 1.0);
-  }
-
-  String get _menuHealthLine {
-    final busy = (_stats?["busy_extra_minutes"] as num?)?.toInt() ?? 0;
-    return "${_num("menu_items")} dishes live · "
-        "${_num("unavailable_items")} marked unavailable"
-        "${busy > 0 ? " · +$busy min busy delay on ETAs" : ""}";
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 880) {
+        return Column(
+          children: [incoming, const SizedBox(height: 14), menu],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(flex: 3, child: incoming),
+          const SizedBox(width: 14),
+          Expanded(flex: 2, child: menu),
+        ],
+      );
+    });
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.label,
-    required this.value,
-    required this.tint,
-    this.sub,
-  });
+/// A white panel: the standard card the overview is built from.
+class _OverviewCard extends StatelessWidget {
+  const _OverviewCard({required this.child});
 
-  final String label;
-  final String value;
-  final Color tint;
-  final String? sub;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 172,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: AppColors.line),
         boxShadow: AppShadows.soft,
       ),
+      child: child,
+    );
+  }
+}
+
+/// One of the four dashboard numbers (mock: icon chip, big value, label,
+/// muted sub-line). `surface` flips it to the cream or the dark card.
+class _OverviewStat extends StatelessWidget {
+  const _OverviewStat({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.sub,
+    this.surface = Colors.white,
+    this.valueColor = AppColors.ink,
+    this.labelColor,
+    this.subColor,
+    this.iconBg = AppColors.brandSoft,
+    this.iconFg = AppColors.brand,
+    this.border = true,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final String? sub;
+  final Color surface;
+  final Color valueColor;
+  final Color? labelColor;
+  final Color? subColor;
+  final Color iconBg;
+  final Color iconFg;
+  final bool border;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: border ? Border.all(color: AppColors.line) : null,
+        boxShadow: AppShadows.soft,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label.toUpperCase(),
-              style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: .6,
-                  color: AppColors.muted)),
-          const SizedBox(height: 8),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 18, color: iconFg),
+          ),
+          const SizedBox(height: 14),
           Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w800, color: tint)),
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  height: 1.1,
+                  letterSpacing: -0.02,
+                  color: valueColor)),
+          const SizedBox(height: 6),
+          Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: labelColor ?? AppColors.ink)),
           if (sub != null)
-            Text(sub!,
-                style:
-                    const TextStyle(fontSize: 11, color: AppColors.muted)),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(sub!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12, color: subColor ?? AppColors.muted)),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// The week chart's "N today" pill.
+class _SoftPill extends StatelessWidget {
+  const _SoftPill(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.brand)),
+    );
+  }
+}
+
+/// The one stacked bar above the "Order status mix" legend.
+class _MixBar extends StatelessWidget {
+  const _MixBar({required this.mix, required this.total});
+
+  final List<(String, Color, int)> mix;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      child: SizedBox(
+        height: 12,
+        child: total <= 0
+            ? Container(color: AppColors.line)
+            : Row(
+                children: [
+                  for (final (_, color, count) in mix)
+                    if (count > 0)
+                      Expanded(flex: count, child: Container(color: color)),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// One line in "Incoming orders": who + what, with the status pill.
+class _IncomingRow extends StatelessWidget {
+  const _IncomingRow({required this.order});
+
+  final OrderModel order;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = OrderStatus.from(order.status);
+    final who = (order.customerName ?? "").trim();
+    final title = who.isEmpty ? "#${order.id}" : "#${order.id} · $who";
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 3),
+              Text(_itemsSummary(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.muted)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        StatusPill(
+            label: status.label, color: status.pillColor, small: true),
+      ],
+    );
+  }
+
+  /// "Salmon bowl ×2", or "A, B" when the plate has more than one dish.
+  String _itemsSummary() {
+    if (order.items.isEmpty) {
+      final note = order.customerNote?.trim();
+      return note != null && note.isNotEmpty ? note : "Tap to see the items";
+    }
+    if (order.items.length == 1) {
+      final item = order.items.first;
+      return "${item.name ?? "Item"} ×${item.quantity}";
+    }
+    return order.items.map((i) => i.name ?? "Item").join(", ");
+  }
+}
+
+/// One row of "Menu health": label + sub on the left, count on the right.
+class _MenuHealthRow extends StatelessWidget {
+  const _MenuHealthRow({
+    required this.label,
+    required this.sub,
+    required this.value,
+  });
+
+  final String label;
+  final String sub;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(sub,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.muted)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(value,
+            style:
+                const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      ],
     );
   }
 }

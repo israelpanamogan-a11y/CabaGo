@@ -475,6 +475,11 @@ def test_owner_stats_and_reviews(client, seed):
     assert stats["menu_items"] == 2
     assert stats["unavailable_items"] == 1
     assert stats["cancelled"] == 0
+    # The overview's weekly chart and menu-health card.
+    assert stats["open_orders"] == 0
+    assert len(stats["week"]) == 7
+    assert sum(stats["week"]) == 1
+    assert stats["missing_photos"] == 2  # neither seeded dish has a photo
 
     review = client.post(
         f"{API}/orders/{delivered['id']}/review",

@@ -108,6 +108,64 @@ Map<String, dynamic> _order({
       "customer_context": {"delivery_landmark": "near 7-Eleven"},
     };
 
+Map<String, dynamic> _ownerRestaurant() => {
+      "id": 3,
+      "name": "The Good Bowl",
+      "cuisine": "Filipino",
+      "description": "Healthy bowls and feel-good food",
+      "is_open": true,
+      "is_active": true,
+      "rating": 5.0,
+      "rating_count": 2,
+      "delivery_fee": 35,
+      "menu_items": [
+        {
+          "id": 7,
+          "name": "Salmon sunshine bowl",
+          "price": 245,
+          "is_available": true,
+        },
+        {
+          "id": 8,
+          "name": "Harvest crunch salad",
+          "price": 210,
+          "is_available": false,
+        },
+      ],
+    };
+
+Map<String, dynamic> _ownerStats() => {
+      "restaurant_id": 3,
+      "orders": 9,
+      "pending": 2,
+      "accepted": 0,
+      "preparing": 1,
+      "ready_for_pickup": 0,
+      "out_for_delivery": 1,
+      "delivered": 5,
+      "cancelled": 0,
+      "revenue": 3577.5,
+      "today_orders": 7,
+      "open_orders": 3,
+      "week": [2, 3, 1, 4, 3, 3, 7],
+      "menu_items": 3,
+      "unavailable_items": 1,
+      "missing_photos": 1,
+      "rating": 5.0,
+      "rating_count": 2,
+      "busy_extra_minutes": 0,
+      "needs_accept": 2,
+    };
+
+Map<String, dynamic> _ownerOrders() => {
+      "items": [
+        _order(id: 12, restaurant: "The Good Bowl", status: "pending", total: 600),
+        _order(id: 7, restaurant: "The Good Bowl", status: "pending", total: 600),
+      ],
+      "page": 1,
+      "pages": 1,
+    };
+
 Future<ProviderContainer> _signIn(WidgetTester tester, FakeApi fake,
     Map<String, dynamic> user, String path) async {
   _mockUserJson = jsonEncode(user);
@@ -348,6 +406,56 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text("#12 · Casey Grandma"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant overview renders the dashboard without overflow",
+      (tester) async {
+    setViewport(tester, const Size(1440, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    // The shell opens on the orders board — switch to the overview.
+    await tester.tap(find.text("Overview"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("How the kitchen is doing, at a glance"), findsOneWidget);
+    expect(find.text("Orders today"), findsOneWidget);
+    expect(find.text("Delivered revenue"), findsOneWidget);
+    expect(find.text("Orders this week"), findsOneWidget);
+    expect(find.text("Order status mix"), findsOneWidget);
+    expect(find.text("Menu health"), findsOneWidget);
+    expect(find.text("#12 · Casey Grandma"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant overview fits a phone width", (tester) async {
+    setViewport(tester, const Size(420, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    // On a phone the tab switcher shortens the label to "Stats".
+    await tester.tap(find.text("Stats"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Orders this week"), findsOneWidget);
+    expect(find.text("Menu health"), findsOneWidget);
 
     await _teardown(tester, container);
   });

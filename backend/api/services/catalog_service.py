@@ -1,6 +1,8 @@
 """Restaurant browsing + owner storefront management."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -123,6 +125,8 @@ def owner_stats(db: Session, restaurant: Restaurant) -> dict:
     from ..db.base import utcnow
     from ..db.models import Order
 
+    today_start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+
     counts = dict(
         db.execute(
             select(Order.status, func.count(Order.id))
@@ -139,7 +143,6 @@ def owner_stats(db: Session, restaurant: Restaurant) -> dict:
             Order.status == "delivered",
         )
     )
-    today_start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     today_orders = db.scalar(
         select(func.count(Order.id)).where(
             Order.restaurant_id == restaurant.id,
@@ -152,6 +155,28 @@ def owner_stats(db: Session, restaurant: Restaurant) -> dict:
         .group_by(MenuItem.is_available)
     ).all()
     menu_counts = {available: int(c) for available, c in menu_rows}
+    # Dishes without a photo sell less — the overview counts them.
+    missing_photos = db.scalar(
+        select(func.count(MenuItem.id)).where(
+            MenuItem.restaurant_id == restaurant.id,
+            or_(MenuItem.image_url.is_(None), MenuItem.image_url == ""),
+        )
+    ) or 0
+    # Mon..Sun of the current week, for the "Orders this week" chart.
+    week_start = today_start - timedelta(days=utcnow().weekday())
+    week = [0] * 7
+    placed_times = db.scalars(
+        select(Order.placed_at).where(
+            Order.restaurant_id == restaurant.id,
+            Order.placed_at >= week_start,
+        )
+    )
+    for placed_at in placed_times:
+        if placed_at is None:
+            continue
+        index = (placed_at - week_start).days
+        if 0 <= index < 7:
+            week[index] += 1
     return {
         "restaurant_id": restaurant.id,
         "orders": sum(n(s) for s in counts),
@@ -164,8 +189,13 @@ def owner_stats(db: Session, restaurant: Restaurant) -> dict:
         "cancelled": n("cancelled"),
         "revenue": round(float(revenue or 0), 2),
         "today_orders": int(today_orders),
+        "open_orders": sum(
+            n(s) for s in counts if s not in ("delivered", "cancelled")
+        ),
+        "week": week,
         "menu_items": menu_counts.get(True, 0) + menu_counts.get(False, 0),
         "unavailable_items": menu_counts.get(False, 0),
+        "missing_photos": int(missing_photos),
         "rating": float(restaurant.rating or 0),
         "rating_count": restaurant.rating_count,
         "busy_extra_minutes": restaurant.busy_extra_minutes or 0,
