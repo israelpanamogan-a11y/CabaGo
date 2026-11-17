@@ -23,6 +23,7 @@ import "../../shared/notifications.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/portal_shell.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -45,10 +46,45 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
   bool _loading = true;
   String? _error;
 
+  /// The header search box.
+  final _searchCtl = TextEditingController();
+  String _search = "";
+
   @override
   void initState() {
     super.initState();
     _reload();
+  }
+
+  @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  /// The kitchen's name and initial, for the rail and the header.
+  String get _restaurantName =>
+      (_restaurant?["name"] as String?) ?? "Your restaurant";
+
+  String get _restaurantInitial {
+    final name = _restaurantName;
+    return name.isEmpty ? "R" : name.characters.first.toUpperCase();
+  }
+
+  /// The page name in the breadcrumb.
+  String get _pageTitle {
+    switch (_tab) {
+      case "orders":
+        return "Orders";
+      case "menu":
+        return "Menu";
+      case "reviews":
+        return "Reviews";
+      case "settings":
+        return "Settings";
+      default:
+        return "Overview";
+    }
   }
 
   Future<void> _reload() async {
@@ -101,88 +137,26 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                   final wide = box.maxWidth > 860;
                   return Row(
                     children: [
-                      if (wide)
-                        SizedBox(
-                          width: 240,
-                          child: Container(
-                            color: AppColors.creamDeep,
-                            padding: const EdgeInsets.all(18),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const BrandMark(),
-                                const SizedBox(height: 30),
-                                const Eyebrow(text: "Owner portal"),
-                                const SizedBox(height: 10),
-                                _SideTab(
-                                  icon: Icons.insights_rounded,
-                                  label: "Overview",
-                                  selected: _tab == "overview",
-                                  onTap: () => setState(() => _tab = "overview"),
-                                ),
-                                _SideTab(
-                                  icon: Icons.soup_kitchen_rounded,
-                                  label: "Incoming orders",
-                                  selected: _tab == "orders",
-                                  onTap: () => setState(() => _tab = "orders"),
-                                  badge: ref.watch(ownerPendingCountProvider),
-                                ),
-                                _SideTab(
-                                  icon: Icons.restaurant_menu_rounded,
-                                  label: "Menu",
-                                  selected: _tab == "menu",
-                                  onTap: () => setState(() => _tab = "menu"),
-                                ),
-                                _SideTab(
-                                  icon: Icons.star_rounded,
-                                  label: "Reviews",
-                                  selected: _tab == "reviews",
-                                  onTap: () => setState(() => _tab = "reviews"),
-                                ),
-                                _SideTab(
-                                  icon: Icons.storefront_rounded,
-                                  label: "Settings",
-                                  selected: _tab == "settings",
-                                  onTap: () => setState(() => _tab = "settings"),
-                                ),
-                                const Spacer(),
-                                Row(
-                                  children: [
-                                    // §6.2 bell — owner portal (wide sidebar)
-                                    const NotificationsBell(
-                                        accent: AppColors.accentRestaurant),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: ElevatedButton.icon(
-                                        onPressed: () async {
-                                          await ref
-                                              .read(authControllerProvider
-                                                  .notifier)
-                                              .logout();
-                                          if (context.mounted) {
-                                            context.go("/");
-                                          }
-                                        },
-                                        icon: const Icon(Icons.logout_rounded,
-                                            size: 16),
-                                        label: const Text("Log out",
-                                            style: TextStyle(fontSize: 13)),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.white,
-                                          foregroundColor: AppColors.errorInk,
-                                          elevation: 0,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      if (wide) _rail(),
                       Expanded(
                         child: Column(
                           children: [
+                            PortalTopBar(
+                              portal: "Restaurant portal",
+                              current: _pageTitle,
+                              searchHint: "Search orders, dishes, reviews",
+                              searchController: _searchCtl,
+                              onSearch: (v) => setState(
+                                  () => _search = v.trim().toLowerCase()),
+                              onClearSearch: () {
+                                _searchCtl.clear();
+                                setState(() => _search = "");
+                              },
+                              identityName: _restaurantName,
+                              identityInitial: _restaurantInitial,
+                              identityColor: AppColors.accentRestaurant,
+                              trailing: _refreshButton(),
+                            ),
                             // mobile tab switcher
                             if (!wide)
                               Container(
@@ -269,6 +243,142 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                   );
                 }),
     );
+  }
+
+  /// The dark rail on the left (desktop only).
+  Widget _rail() {
+    final pending = ref.watch(ownerPendingCountProvider);
+    return PortalSidebar(
+      portalLabel: "Restaurant portal",
+      dotColor: AppColors.accentRestaurant,
+      current: _tab,
+      identityName: _restaurantName,
+      identitySub: "Owner portal",
+      identityInitial: _restaurantInitial,
+      identityColor: AppColors.accentRestaurant,
+      items: [
+        const PortalNavItem(
+            key: "overview", label: "Overview", icon: Icons.insights_rounded),
+        PortalNavItem(
+          key: "orders",
+          label: "Orders",
+          icon: Icons.soup_kitchen_rounded,
+          badge: pending > 0 ? "$pending" : null,
+        ),
+        const PortalNavItem(
+            key: "menu",
+            label: "Menu",
+            icon: Icons.restaurant_menu_rounded),
+        const PortalNavItem(
+            key: "reviews", label: "Reviews", icon: Icons.star_rounded),
+        const PortalNavItem(
+            key: "settings",
+            label: "Settings",
+            icon: Icons.storefront_rounded),
+      ],
+      onSelect: (key) => setState(() => _tab = key),
+      bottom: _openForOrdersCard(),
+    );
+  }
+
+  /// "Open for orders" - the opening hours and the accepting-orders
+  /// switch, at the bottom of the rail.
+  Widget _openForOrdersCard() {
+    final isOpen = (_restaurant?["is_open"] ?? true) == true;
+    final hours = (_restaurant?["opening_hours"] as String?) ?? "";
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .06),
+        borderRadius: BorderRadius.circular(AppRadius.field),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isOpen ? "Open for orders" : "Closed",
+            style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            hours.isEmpty ? "Open every day" : hours,
+            maxLines: 3,
+            style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: AppColors.darkText.withValues(alpha: .62)),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  isOpen ? "Accepting orders" : "Not accepting orders",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkText.withValues(alpha: .8)),
+                ),
+              ),
+              const Spacer(),
+              Switch.adaptive(
+                value: isOpen,
+                activeColor: AppColors.successInk,
+                onChanged: (value) => _setOpen(value),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _refreshButton() {
+    return GestureDetector(
+      onTap: _reload,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.refresh_rounded, size: 15, color: AppColors.ink),
+            SizedBox(width: 6),
+            Text("Refresh",
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Open or close the kitchen for new orders.
+  Future<void> _setOpen(bool value) async {
+    final id = (_restaurant?["id"] as num?)?.toInt();
+    if (id == null) return;
+    try {
+      await ApiClient.instance
+          .patch(ApiEndpoints.restaurant(id), body: {"is_open": value});
+      await _reload();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ApiException ? e.message : "$e",
+            style: const TextStyle(fontSize: 13)),
+        backgroundColor: AppColors.errorInk,
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
   }
 }
 

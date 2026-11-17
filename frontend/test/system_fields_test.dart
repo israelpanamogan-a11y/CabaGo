@@ -266,7 +266,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // The landmark and the real number are on the delivery card.
-    expect(find.textContaining("near 7-Eleven"), findsOneWidget);
+    // (The landmark shows twice: in the card's subtitle and in the
+    // DELIVER TO panel - both are in the mock.)
+    expect(find.textContaining("near 7-Eleven"), findsWidgets);
     expect(find.textContaining("09171234567"), findsOneWidget);
 
     container.dispose();

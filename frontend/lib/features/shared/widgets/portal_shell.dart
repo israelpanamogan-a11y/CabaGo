@@ -340,59 +340,79 @@ class PortalTopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(portal,
-              style: const TextStyle(
-                  fontSize: 13.5, color: AppColors.muted)),
-          const SizedBox(width: 8),
-          const Icon(Icons.chevron_right_rounded,
-              size: 16, color: AppColors.muted),
-          const SizedBox(width: 8),
-          Text(current,
-              style: const TextStyle(
-                  fontSize: 13.5, fontWeight: FontWeight.w800)),
+          // The breadcrumb may be long, so it gives way first.
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(portal,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13.5, color: AppColors.muted)),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 16, color: AppColors.muted),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(current,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+          ),
           const Spacer(),
           if (trailing != null) ...[trailing!, const SizedBox(width: 14)],
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.search_rounded, size: 17, color: AppColors.muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: searchController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: (v) => onSearch(v.trim()),
-                      style: const TextStyle(fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: searchHint,
-                        border: InputBorder.none,
-                        isDense: true,
+          // The search field shrinks before anything else does.
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: AppColors.cream,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.search_rounded,
+                        size: 17, color: AppColors.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: searchController,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (v) => onSearch(v.trim()),
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: searchHint,
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
                       ),
                     ),
-                  ),
-                  if (searching)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  else if (onClearSearch != null &&
-                      searchController.text.isNotEmpty)
-                    GestureDetector(
-                      onTap: onClearSearch,
-                      child: const Icon(Icons.close_rounded,
-                          size: 15, color: AppColors.muted),
-                    ),
-                ],
+                    if (searching)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else if (onClearSearch != null &&
+                        searchController.text.isNotEmpty)
+                      GestureDetector(
+                        onTap: onClearSearch,
+                        child: const Icon(Icons.close_rounded,
+                            size: 15, color: AppColors.muted),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -413,9 +433,13 @@ class PortalTopBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(identityName!,
-                style: const TextStyle(
-                    fontSize: 13.5, fontWeight: FontWeight.w700)),
+            Flexible(
+              child: Text(identityName!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w700)),
+            ),
           ],
         ],
       ),
