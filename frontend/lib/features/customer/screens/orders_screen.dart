@@ -74,9 +74,21 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
       action: SnackBarAction(
         label: "Checkout",
         textColor: Colors.white,
-        onPressed: () => context.go("/checkout"),
+        onPressed: () => context.go("/dashboard/checkout"),
       ),
     ));
+  }
+
+  /// The newest order that can be reordered - the mock's "I had that
+  /// yesterday, get it again" band.
+  OrderModel? _lastDelivered(List<OrderModel> items) {
+    for (final order in items) {
+      if (order.status == "delivered") return order;
+    }
+    for (final order in items) {
+      if (order.status == "cancelled") return order;
+    }
+    return null;
   }
 
   @override
@@ -87,30 +99,62 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // dash-topbar (clipped to orders context)
-        const Row(
-          children: [
-            Text("MY ORDERS",
-                style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .1,
-                    color: AppColors.muted)),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text("Where all the good receipts live",
-            style: const TextStyle(
-                fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 16),
-        // status filter chips
+        // ---- page header (mock) --------------------------------------
+        LayoutBuilder(builder: (context, box) {
+          final inline = box.maxWidth > 560;
+          final copy = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text("MY ORDERS",
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.1,
+                      color: AppColors.brand)),
+              const SizedBox(height: 8),
+              const Text("Where all the good receipts live",
+                  style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.025,
+                      height: 1.15)),
+              const SizedBox(height: 6),
+              const Text(
+                "Every order you place shows up here — receipt and all.",
+                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+              ),
+            ],
+          );
+          final action = CabagoButton(
+            label: "Find something tasty",
+            onPressed: () => context.go("/dashboard"),
+          );
+          if (!inline) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                copy,
+                const SizedBox(height: 12),
+                action,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: copy),
+              const SizedBox(width: 16),
+              action,
+            ],
+          );
+        }),
+        const SizedBox(height: 20),
+        // ---- status filter pills -------------------------------------
         Wrap(
           spacing: 10,
           runSpacing: 10,
           children: [
             for (final (key, label) in const [
               (null, "All"),
-              ("pending", "Pending"),
               ("preparing", "In the kitchen"),
               ("out_for_delivery", "On the way"),
               ("delivered", "Delivered"),
@@ -142,11 +186,20 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
                 onAction: () => context.go("/dashboard"),
               );
             }
+            final reorderable = _lastDelivered(page.items);
             return Column(
               children: [
+                if (reorderable != null && filter == null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: _ReorderBand(
+                      order: reorderable,
+                      onReorder: () => _reorder(reorderable),
+                    ),
+                  ),
                 for (final order in page.items)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: _OrderCard(
                       order: order,
                       onReorder: () => _reorder(order),
@@ -167,6 +220,71 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// "I had that yesterday, get it again" — one tap back to the basket.
+class _ReorderBand extends StatelessWidget {
+  const _ReorderBand({required this.order, required this.onReorder});
+
+  final OrderModel order;
+  final VoidCallback onReorder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.brandLine),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+                color: Colors.white, shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: const Icon(Icons.replay_rounded,
+                size: 18, color: AppColors.brand),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text("I had that yesterday, get it again",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 3),
+                Text(
+                  "Order #${order.id} from ${order.restaurantName} · "
+                  "${order.itemSummary}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.inkSoft),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          GestureDetector(
+            onTap: onReorder,
+            child: const Text("Order again →",
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.brand)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -195,87 +313,87 @@ class _OrderCard extends StatelessWidget {
         onTap: () => context.go("/dashboard/orders/${order.id}"),
         borderRadius: BorderRadius.circular(AppRadius.card),
         child: Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.card),
             border: Border.all(
                 color: live ? AppColors.brandLine : AppColors.line),
-            boxShadow: AppShadows.soft,
           ),
-          child: Column(
-            children: [
-              Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: status.pillColor.withValues(alpha: .14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(status.icon, size: 22, color: status.pillColor),
+          child: LayoutBuilder(builder: (context, box) {
+            final wide = box.maxWidth > 520;
+            final thumb = Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.creamDeep,
+                borderRadius: BorderRadius.circular(14),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(order.restaurantName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800)),
-                        ),
-                        Text("#${order.id}",
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.muted)),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "${formatRelative(order.placedAt)} · "
-                      "${order.itemSummary}",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 12.5, color: AppColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  StatusPill(label: status.label, color: status.pillColor, small: true),
-                  const SizedBox(height: 6),
-                  Text(pesoCompact(order.total),
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                ],
-              ),
-            ],
-          ),
-              if (canReorder) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Spacer(),
-                    CabagoButton(
-                      label: "Order again",
-                      style: CabagoButtonStyle.ghost,
-                      small: true,
-                      onPressed: onReorder,
-                    ),
-                  ],
+              alignment: Alignment.center,
+              child: Icon(status.icon, size: 22, color: status.pillColor),
+            );
+            final copy = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text("#${order.id} · ${order.restaurantName}",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(
+                  "${order.itemSummary} · ${formatRelative(order.placedAt)}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.muted),
                 ),
               ],
-            ],
-          ),
+            );
+            final trailing = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StatusPill(
+                    label: status.label, color: status.pillColor, small: true),
+                const SizedBox(width: 14),
+                Text(peso(order.total),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800)),
+                const SizedBox(width: 14),
+                CabagoButton(
+                  label: canReorder ? "Order again" : "Track",
+                  style: CabagoButtonStyle.ghost,
+                  small: true,
+                  onPressed: canReorder ? onReorder : null,
+                ),
+              ],
+            );
+            if (!wide) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      thumb,
+                      const SizedBox(width: 14),
+                      Expanded(child: copy),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  trailing,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                thumb,
+                const SizedBox(width: 14),
+                Expanded(child: copy),
+                const SizedBox(width: 12),
+                trailing,
+              ],
+            );
+          }),
         ),
       ),
     );
@@ -287,7 +405,7 @@ extension on OrderModel {
     if (items.isEmpty) return "view receipt";
     final first = items.first.name ?? "your order";
     return items.length > 1
-        ? "$first + ${items.length - 1} more"
-        : first;
+        ? "${items.first.quantity}× $first + ${items.length - 1} more"
+        : "${items.first.quantity}× $first";
   }
 }

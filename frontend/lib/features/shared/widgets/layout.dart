@@ -13,6 +13,7 @@ import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart" show AppText;
 import "../notifications.dart";
 import "cabago_button.dart";
+import "portal_shell.dart";
 
 // ---------------------------------------------------------------------
 // Brand
@@ -741,134 +742,6 @@ class AuthShell extends StatelessWidget {
 // Dashboard shell — sidebar + main + (optional) basket column
 // ---------------------------------------------------------------------
 
-/// `.side-link` — sidebar nav rows.
-class SideNavTile extends StatefulWidget {
-  const SideNavTile({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.trailing,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget? trailing;
-
-  @override
-  State<SideNavTile> createState() => _SideNavTileState();
-}
-
-class _SideNavTileState extends State<SideNavTile> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = widget.selected;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Motion.fast,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: active
-                ? AppColors.brand
-                : (_hover
-                    ? AppColors.brand.withValues(alpha: .08)
-                    : Colors.transparent),
-            borderRadius: BorderRadius.circular(AppRadius.field),
-          ),
-          child: Row(
-            children: [
-              Icon(widget.icon,
-                  size: 17,
-                  color: active ? Colors.white : (_hover ? AppColors.brand : AppColors.inkSoft)),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: active ? Colors.white : (_hover ? AppColors.brand : AppColors.inkSoft))),
-              ),
-              if (widget.trailing != null) widget.trailing!,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// `.user-chip` — accent initial avatar + name/role.
-///
-/// The avatar's disc color comes from the portal's role accent
-/// (§4: customer orange / restaurant green / rider blue / admin charcoal)
-/// so someone flipping between two accounts can tell portals apart at a
-/// glance. Pass [accent] explicitly; defaults to the customer brand.
-class UserChip extends StatelessWidget {
-  const UserChip({
-    super.key,
-    required this.name,
-    required this.role,
-    this.roleDisplayName,
-    this.accent,
-  });
-
-  final String name;
-
-  /// Free-form second line (role text or the CSS slogan).
-  final String role;
-  final String? roleDisplayName;
-  final Color? accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Tooltip(
-          message: roleDisplayName ?? "User",
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-                color: accent ?? AppColors.brand, shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: Text(
-              name.isNotEmpty ? name[0].toUpperCase() : "?",
-              style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5, fontWeight: FontWeight.w700)),
-              Text(role,
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11, color: AppColors.muted)),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 /// Shared tab transition: fade + slide-in over `Motion.base`.
 ///
@@ -920,7 +793,7 @@ class TabFadeSlide extends StatelessWidget {
 
 /// `.dash-shell` responsive layout: 230px sidebar / 1fr main / 320px basket.
 /// Mobile collapses to a top-bar + body without the basket column.
-class DashShell extends StatelessWidget {
+class DashShell extends StatefulWidget {
   const DashShell({
     super.key,
     required this.current,
@@ -933,9 +806,10 @@ class DashShell extends StatelessWidget {
     this.onLogout,
     this.basketCount,
     this.onBasketTap,
+    this.onSearch,
   });
 
-  /// "discover" | "orders" | "addresses" | "favorites"
+  /// "discover" | "orders" | "profile"
   final String current;
   final Map<String, DashEntry> children;
   final void Function(String key) onNavigate;
@@ -950,6 +824,42 @@ class DashShell extends StatelessWidget {
   final int? basketCount;
   final VoidCallback? onBasketTap;
 
+  /// The top-bar search box. Submitting it jumps to Discover and filters
+  /// the feed, so the box is useful from every tab (the mock puts it in the
+  /// header, above the content, not inside Discover).
+  final ValueChanged<String>? onSearch;
+
+  @override
+  State<DashShell> createState() => _DashShellState();
+}
+
+class _DashShellState extends State<DashShell> {
+  final _searchCtl = TextEditingController();
+  String _query = "";
+
+  /// The page name shown after the breadcrumb arrow.
+  static const _titles = {
+    "discover": "Discover",
+    "orders": "My orders",
+    "profile": "Favorites & profile",
+  };
+
+  @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  String get _initial {
+    final name = widget.userName ?? "";
+    return name.isEmpty ? "?" : name.characters.first.toUpperCase();
+  }
+
+  void _submitSearch(String value) {
+    if (mounted) setState(() => _query = value.trim());
+    widget.onSearch?.call(_query);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -958,47 +868,36 @@ class DashShell extends StatelessWidget {
         final wide = box.maxWidth > AppBreakpoints.tablet;
         final mid = box.maxWidth > AppBreakpoints.mobile;
 
-        final rawContent = children[current]?.builder(context) ??
+        final rawContent = widget.children[widget.current]?.builder(context) ??
             const SizedBox.shrink();
 
-        // Tab content transition (see TabFadeSlide): the sidebar/bottom-nav
-        // stay put; only the content column animates, so Dashboard ->
-        // Orders feels like a slide, not a full-page reload. Instant when
-        // reduced motion is on.
-        final animatedContent = TabFadeSlide(tabKey: current, child: rawContent);
-
-        // Desktop: permanent 230px sidebar.
-        Widget body = Row(
-          children: [
-              Container(width: 230, color: AppColors.creamDeep, child: _sidebar(context)),
-            Expanded(
-                child: Center(
-                    child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 860),
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(34, 26, 34, 60),
-                          child: animatedContent,
-                        )))),
-            if (basket != null && wide)
-              Container(width: 320, color: AppColors.creamDeep, child: basket),
-          ],
-        );
+        // Tab content transition (see TabFadeSlide): the rail/top bar stay
+        // put; only the content column animates, so Discover -> Orders feels
+        // like a slide, not a full-page reload. Instant under reduced motion.
+        final animatedContent =
+            TabFadeSlide(tabKey: widget.current, child: rawContent);
 
         if (!wide) {
-          // Tablet/mobile: bottom-nav shell instead of sidebar.
-          body = Column(
+          // Tablet/mobile: no rail. The top bar stays (it is the only thing
+          // that carries the breadcrumb and the search box now), and the
+          // nav moves to the bottom.
+          Widget body = Column(
             children: [
-              Expanded(child: SingleChildScrollView(
+              _topBar(),
+              Expanded(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
-                  child: animatedContent)),
-              if (basket != null && mid)
-                SizedBox(height: 300, child: basket)
+                  child: animatedContent,
+                ),
+              ),
+              if (widget.basket != null && mid)
+                SizedBox(height: 300, child: widget.basket)
               else
                 const SizedBox.shrink(),
               _bottomNav(context),
             ],
           );
-          if (basket != null && !mid && onBasketTap != null) {
+          if (widget.basket != null && !mid && widget.onBasketTap != null) {
             // Narrow screens: basket becomes a floating pill with a badge.
             body = Stack(
               children: [
@@ -1009,19 +908,21 @@ class DashShell extends StatelessWidget {
                   child: Semantics(
                     button: true,
                     label: "Open basket"
-                        "${basketCount != null && basketCount! > 0 ? ", $basketCount items" : ""}",
+                        "${widget.basketCount != null && widget.basketCount! > 0 ? ", ${widget.basketCount} items" : ""}",
                     child: GestureDetector(
-                      onTap: onBasketTap,
+                      onTap: widget.onBasketTap,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 12),
                         decoration: BoxDecoration(
                           color: AppColors.brand,
                           borderRadius: BorderRadius.circular(30),
-                          boxShadow: [BoxShadow(
-                              color: Colors.black.withValues(alpha: .18),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4))],
+                          boxShadow: [
+                            BoxShadow(
+                                color: Colors.black.withValues(alpha: .18),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4)),
+                          ],
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1034,8 +935,8 @@ class DashShell extends StatelessWidget {
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
                                     color: Colors.white)),
-                            if (basketCount != null &&
-                                basketCount! > 0) ...[
+                            if (widget.basketCount != null &&
+                                widget.basketCount! > 0) ...[
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -1044,7 +945,7 @@ class DashShell extends StatelessWidget {
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(20),
                                 ),
-                                child: Text("$basketCount",
+                                child: Text("${widget.basketCount}",
                                     style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
@@ -1060,96 +961,131 @@ class DashShell extends StatelessWidget {
               ],
             );
           }
+          return body;
         }
-        return body;
+
+        // Desktop: dark rail | (breadcrumb header over content + basket).
+        return Row(
+          children: [
+            _rail(),
+            Expanded(
+              child: Column(
+                children: [
+                  _topBar(),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(34, 26, 34, 60),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 900),
+                                child: animatedContent,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (widget.basket != null)
+                          Padding(
+                            padding:
+                                const EdgeInsets.fromLTRB(0, 22, 22, 22),
+                            child: SizedBox(
+                              width: 330,
+                              child: widget.basket!,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
       }),
     );
   }
 
-  Widget _sidebar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(18),
+  /// The dark rail on the left (desktop only) — the mock's customer chrome.
+  Widget _rail() {
+    return PortalSidebar(
+      portalLabel: "Customer portal",
+      dotColor: AppColors.brand,
+      current: widget.current,
+      items: [
+        for (final entry in widget.children.entries)
+          PortalNavItem(
+            key: entry.key,
+            label: entry.value.label,
+            icon: entry.value.icon,
+            badge: (entry.value.badgeCount ?? 0) > 0
+                ? "${entry.value.badgeCount}"
+                : null,
+          ),
+      ],
+      onSelect: widget.onNavigate,
+      identityName: widget.userName,
+      identitySub: widget.userRole,
+      identityInitial: _initial,
+      identityColor: AppColors.brand,
+      bottom: _inviteCard(),
+    );
+  }
+
+  /// "Invite a neighbor" — the referral band above the identity.
+  Widget _inviteCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .06),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const BrandMark(fontSize: 18),
-          const SizedBox(height: 34),
-          const Text("YOUR EVERYDAY GOOD",
+          const Text("Invite a neighbor",
               style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: .12,
-                  color: AppColors.muted)),
-          const SizedBox(height: 10),
-          ...children.entries.map((e) {
-            final entry = e.value;
-            return SideNavTile(
-              icon: entry.icon,
-              label: entry.label,
-              selected: e.key == current,
-              onTap: () => onNavigate(e.key),
-              trailing: entry.badgeCount != null && entry.badgeCount! > 0
-                  ? CountPillMini(count: entry.badgeCount!)
-                  : null,
-            );
-          }),
-          const Spacer(),
-          // .side-promo — referral band
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.cream,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              border: Border.all(color: AppColors.brandLine),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("🎁", style: TextStyle(fontSize: 16)),
-                const SizedBox(height: 8),
-                Text("Invite a neighbor",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13.5, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                Text(
-                  "Gift ₱100, get ₱100 when their first order lands.",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5, color: AppColors.muted, height: 1.45),
-                ),
-                const SizedBox(height: 10),
-                Text("Catch your code →",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.brand)),
-              ],
-            ),
+                  color: Colors.white)),
+          const SizedBox(height: 4),
+          Text(
+            "Gift ₱100, get ₱100 when their first order lands.",
+            style: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: AppColors.darkText.withValues(alpha: .7)),
           ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.only(top: 14),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.line)),
-            ),
-            child: Column(
-              children: [
-                if (userName != null)
-                  UserChip(name: userName!, role: userRole ?? "customer"),
-                const SizedBox(height: 10),
-                // §6.2 bell — customer sidebar (desktop shell)
-                const NotificationsBell(),
-                const SizedBox(height: 6),
-                SideNavTile(
-                  icon: Icons.logout_rounded,
-                  label: "Log out",
-                  selected: false,
-                  onTap: onLogout ?? () {},
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 8),
+          const Text("Catch your code →",
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.brand)),
         ],
       ),
+    );
+  }
+
+  /// The breadcrumb header: portal > page, the search box, the bell and
+  /// the signed-in identity.
+  Widget _topBar() {
+    return PortalTopBar(
+      portal: "CabaGo",
+      current: _titles[widget.current] ?? widget.current,
+      searchHint: "Search dishes, restaurants, or a craving",
+      searchController: _searchCtl,
+      onSearch: _submitSearch,
+      onClearSearch: () {
+        _searchCtl.clear();
+        _submitSearch("");
+      },
+      identityName: widget.userName,
+      identityInitial: _initial,
+      identityColor: AppColors.brand,
+      trailing: const NotificationsBell(poll: false),
     );
   }
 
@@ -1157,16 +1093,21 @@ class DashShell extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .06), blurRadius: 12, offset: const Offset(0, -4))],
+        boxShadow: [
+          BoxShadow(
+              color: Colors.black.withValues(alpha: .06),
+              blurRadius: 12,
+              offset: const Offset(0, -4)),
+        ],
       ),
       child: SafeArea(
         top: false,
         child: Row(
           children: [
-            for (final e in children.entries)
+            for (final e in widget.children.entries)
               Expanded(
                 child: InkWell(
-                  onTap: () => onNavigate(e.key),
+                  onTap: () => widget.onNavigate(e.key),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Column(
@@ -1174,7 +1115,9 @@ class DashShell extends StatelessWidget {
                       children: [
                         Icon(e.value.icon,
                             size: 20,
-                            color: e.key == current ? AppColors.brand : AppColors.muted),
+                            color: e.key == widget.current
+                                ? AppColors.brand
+                                : AppColors.muted),
                         const SizedBox(height: 4),
                         Text(e.value.label,
                             maxLines: 1,
@@ -1182,7 +1125,9 @@ class DashShell extends StatelessWidget {
                             style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
-                                color: e.key == current ? AppColors.brand : AppColors.muted)),
+                                color: e.key == widget.current
+                                    ? AppColors.brand
+                                    : AppColors.muted)),
                       ],
                     ),
                   ),
@@ -1210,25 +1155,6 @@ class DashEntry {
   final int? badgeCount;
 }
 
-class CountPillMini extends StatelessWidget {
-  const CountPillMini({super.key, required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.brand,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Text("$count",
-          style: GoogleFonts.plusJakartaSans(
-              fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
-    );
-  }
-}
 
 /// `.support-fab` — white rounded bubble bottom-right.
 class SupportFab extends StatefulWidget {

@@ -47,13 +47,14 @@ class DiscoverScreen extends ConsumerWidget {
   }
 }
 
-/// "You like Filipino" — the IT 107 Cuisine Preference, doing something.
+/// "You said you like Filipino" — the IT 107 Cuisine Preference card.
 ///
-/// The field was captured at registration; this strip is where it pays
-/// off: one tap puts the customer's preferred cuisine at the front of the
-/// feed, and one tap again puts everything back.
-class _CuisinePreferenceStrip extends StatelessWidget {
-  const _CuisinePreferenceStrip({
+/// The field is captured at registration; this card is where it pays off:
+/// one tap puts the customer's preferred cuisine at the front of the feed,
+/// and one tap again puts everything back. It is the third card in the
+/// highlight row (see `_HighlightRow`).
+class _CuisinePreferenceCard extends StatelessWidget {
+  const _CuisinePreferenceCard({
     required this.cuisine,
     required this.applied,
     required this.onApply,
@@ -66,67 +67,268 @@ class _CuisinePreferenceStrip extends StatelessWidget {
   final VoidCallback onClear;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: AppColors.brandSoft,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          border: Border.all(color: AppColors.brandLine),
-        ),
-        child: Row(
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.brandSoft,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.restaurant_rounded,
+                size: 18, color: AppColors.brand),
+          ),
+          const SizedBox(height: 14),
+          Text("You said you like $cuisine",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 15.5, fontWeight: FontWeight.w800, height: 1.25)),
+          const SizedBox(height: 6),
+          Flexible(
+            child: Text(
+              applied
+                  ? "Showing $cuisine kitchens first."
+                  : "Tap to lead with $cuisine kitchens.",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12.5, color: AppColors.muted, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: applied ? onClear : onApply,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              decoration: BoxDecoration(
+                color: applied ? Colors.white : AppColors.brand,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(
+                    color: applied ? AppColors.brandLine : AppColors.brand),
+              ),
+              child: Text(
+                applied ? "Show all" : "Show me",
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: applied ? AppColors.brand : Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The three cards under the headline: promo code, live order, cuisine.
+///
+/// The mock puts them side by side (each card is a third of the row). On a
+/// narrow viewport they stack, because three columns of 200px would clip
+/// every label.
+class _HighlightRow extends StatelessWidget {
+  const _HighlightRow({required this.promo, this.activeOrder, this.cuisine});
+
+  final Widget promo;
+  final Widget? activeOrder;
+  final Widget? cuisine;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = <Widget>[
+      promo,
+      if (activeOrder != null) activeOrder!,
+      if (cuisine != null) cuisine!,
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < 720) {
+        return Column(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                  color: Colors.white, shape: BoxShape.circle),
-              child: const Icon(Icons.restaurant_rounded,
-                  size: 17, color: AppColors.brand),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text("You said you like $cuisine",
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 2),
-                  Text(
-                    applied
-                        ? "Showing $cuisine kitchens first."
-                        : "Tap to lead with $cuisine kitchens.",
-                    style: const TextStyle(
-                        fontSize: 12.5, color: AppColors.muted),
-                  ),
-                ],
+            for (final card in cards)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: card,
               ),
-            ),
-            const SizedBox(width: 10),
-            GestureDetector(
-              onTap: applied ? onClear : onApply,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: applied ? Colors.white : AppColors.brand,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(
-                      color: applied ? AppColors.brandLine : AppColors.brand),
-                ),
-                child: Text(
-                  applied ? "Show all" : "Show me",
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: applied ? AppColors.brand : Colors.white),
-                ),
-              ),
-            ),
+          ],
+        );
+      }
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: 16),
+              Expanded(child: cards[i]),
+            ],
           ],
         ),
       );
+    });
+  }
+}
+
+/// The dark "PROMO CODE / LUNCHLOVE" card.
+class _PromoCodeCard extends StatelessWidget {
+  const _PromoCodeCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 168),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "PROMO CODE",
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                      color: AppColors.darkText.withValues(alpha: .8)),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("LUNCHLOVE",
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.02,
+                            color: Colors.white)),
+                    const SizedBox(height: 4),
+                    Text("Save big on your next order.",
+                        maxLines: 2,
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            color:
+                                AppColors.darkText.withValues(alpha: .78))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          // The little plate of food dots in the mock.
+          Container(
+            width: 62,
+            height: 62,
+            decoration: const BoxDecoration(
+                color: Colors.white, shape: BoxShape.circle),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              runAlignment: WrapAlignment.center,
+              spacing: 2,
+              runSpacing: 2,
+              children: const [
+                _Dot(color: Color(0xFFE8A04C)),
+                _Dot(color: Color(0xFFD4483B)),
+                _Dot(color: Color(0xFF6FA86F)),
+                _Dot(color: Color(0xFFF0C36C)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "5 nearby" — the little count beside the section heading.
+class _NearbyBadge extends StatelessWidget {
+  const _NearbyBadge({this.count});
+
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == null || count == 0) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.creamDeep,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text("$count nearby",
+          style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.muted)),
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+/// "Deliver to · Purok 2, M.H. Palma St." — the header pill.
+class _DeliverToPill extends StatelessWidget {
+  const _DeliverToPill({required this.address});
+
+  final AddressModel? address;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text("Deliver to · ",
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
+          Flexible(
+            child: Text(
+              address?.oneLine ?? "add an address",
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DiscoverBody extends ConsumerStatefulWidget {
@@ -137,14 +339,6 @@ class _DiscoverBody extends ConsumerStatefulWidget {
 }
 
 class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
-  final _searchCtl = TextEditingController();
-
-  @override
-  void dispose() {
-    _searchCtl.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -163,239 +357,70 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ---- .dash-topbar (deliver-to | search | bell) --------------
-        Row(
-          children: [
-            Icon(Icons.location_on_rounded, size: 18, color: AppColors.brand),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 200),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("DELIVER TO",
-                      style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: .1,
-                          color: AppColors.muted)),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          "Home · ${address?.oneLine ?? "no address yet"}",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const Icon(Icons.keyboard_arrow_down_rounded,
-                          size: 15, color: AppColors.muted),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 14),
-            // ---- search pill, in the top bar (mock layout) -----------
-            Expanded(
-              child: Container(
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.search_rounded,
-                        size: 17, color: AppColors.muted),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _searchCtl,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (v) => ref
-                            .read(discoverFilterProvider.notifier)
-                            .setSearch(v.trim()),
-                        style: const TextStyle(fontSize: 13.5),
-                        decoration: const InputDecoration(
-                          hintText:
-                              "Search dishes, restaurants, or a craving",
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    if (filter.search.isNotEmpty)
-                      GestureDetector(
-                        onTap: () {
-                          _searchCtl.clear();
-                          ref
-                              .read(discoverFilterProvider.notifier)
-                              .setSearch("");
-                        },
-                        child: const Icon(Icons.close_rounded,
-                            size: 15, color: AppColors.muted),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            // §6.2 bell — real now (the old stub had no action/badge);
-            // poll:false because the bottom-nav bell already polls.
-            const NotificationsBell(poll: false),
-            const SizedBox(width: 10),
-            Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                  color: AppColors.brand, shape: BoxShape.circle),
-              alignment: Alignment.center,
-              child: Text(
-                user != null && user.fullName.isNotEmpty
-                    ? user.fullName[0].toUpperCase()
-                    : "?",
+        // ---- page header (mock) --------------------------------------
+        LayoutBuilder(builder: (context, box) {
+          final inline = box.maxWidth > 620;
+          final copy = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Eyebrow(text: "Your lunch break, upgraded"),
+              const SizedBox(height: 8),
+              Text(
+                "Hey ${user?.firstName ?? "there"}, what sounds good?",
                 style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white),
+                    letterSpacing: -0.025,
+                    height: 1.15),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        // ---- active-order banner ------------------------------------
-        const _ActiveOrderBanner(),
-        const SizedBox(height: 22),
-        // ---- .dash-hero-card ----------------------------------------
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.brandSoft,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            border: Border.all(color: AppColors.brandLine),
-          ),
-          child: LayoutBuilder(builder: (context, box) {
-            final split = box.maxWidth > 560;
-            final copy = Padding(
-              padding: EdgeInsets.fromLTRB(28, 26, 24, split ? 26 : 26),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Eyebrow(text: "Your lunch break, upgraded"),
-                  const SizedBox(height: 10),
-                  Text(
-                      "Hey ${user?.firstName ?? "there"}, what sounds good?",
-                      style: TextStyle(
-                          fontSize: split ? 24 : 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.02,
-                          color: AppColors.ink)),
-                  const SizedBox(height: 8),
-                  Text.rich(
-                    TextSpan(children: [
-                      const TextSpan(
-                          text:
-                              "A local favorite made right in your neighborhood. Save "),
-                      const TextSpan(
-                          text: "big",
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.brand)),
-                      const TextSpan(text: " with code "),
-                      const TextSpan(
-                          text: "LUNCHLOVE",
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.brand)),
-                    ]),
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.inkSoft, height: 1.5),
-                  ),
-                  const SizedBox(height: 14),
-                  // ---- promo code pill (mock) ------------------------
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(color: AppColors.brandLine),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.local_offer_outlined,
-                            size: 14, color: AppColors.brand),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text("Save big with code LUNCHLOVE",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.brand)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 6),
+              const Text(
+                "A local favorite made right in your neighborhood.",
+                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
               ),
+            ],
+          );
+          if (!inline) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                copy,
+                const SizedBox(height: 12),
+                _DeliverToPill(address: address),
+              ],
             );
-            // The hero photo (mock shows a real food shot).
-            final image = Container(
-              height: split ? 190 : 130,
-              clipBehavior: Clip.antiAlias,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: AppColors.photoFallback),
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: copy),
+              const SizedBox(width: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 280),
+                child: _DeliverToPill(address: address),
               ),
-              child: Image.network(
-                "https://images.unsplash.com/photo-1512621776951-a57141f2eefd"
-                "?auto=format&fit=crop&w=700&q=70",
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Center(
-                    child: Text("🥗", style: TextStyle(fontSize: 40))),
-              ),
-            );
-            if (split) {
-              // IntrinsicHeight, not CrossAxisAlignment.stretch: this row
-              // lives inside the unbounded-height dashboard scroll column,
-              // and stretching against an infinite height blew up layout
-              // (blank dashboard below the hero).
-              return IntrinsicHeight(
-                child: Row(children: [
-                  Expanded(child: copy),
-                  Expanded(flex: 1, child: ClipRRect(child: image)),
-                ]),
-              );
-            }
-            return Column(children: [copy, image]);
-          }),
+            ],
+          );
+        }),
+        const SizedBox(height: 20),
+        // ---- the three highlight cards (mock) ------------------------
+        _HighlightRow(
+          promo: const _PromoCodeCard(),
+          activeOrder: const _ActiveOrderBanner(),
+          cuisine: user != null && user.hasCuisinePreference
+              ? _CuisinePreferenceCard(
+                  cuisine: user.cuisinePreference!,
+                  applied: filter.cuisine == user.cuisinePreference,
+                  onApply: () => ref
+                      .read(discoverFilterProvider.notifier)
+                      .setCuisine(user.cuisinePreference),
+                  onClear: () => ref
+                      .read(discoverFilterProvider.notifier)
+                      .setCuisine(null),
+                )
+              : null,
         ),
         const SizedBox(height: 22),
-        // ---- "your taste" strip (IT 107 Cuisine Preference) -----------
-        // The customer told us at registration what they like. Here it is
-        // again, doing something: one tap filters the feed to that cuisine.
-        if (user != null && user.hasCuisinePreference)
-          _CuisinePreferenceStrip(
-            cuisine: user.cuisinePreference!,
-            applied: filter.cuisine == user.cuisinePreference,
-            onApply: () => ref
-                .read(discoverFilterProvider.notifier)
-                .setCuisine(user.cuisinePreference),
-            onClear: () =>
-                ref.read(discoverFilterProvider.notifier).setCuisine(null),
-          ),
-        if (user != null && user.hasCuisinePreference)
-          const SizedBox(height: 18),
         // ---- favorites shelf (P3) ------------------------------------
         _FavoritesShelf(restaurants: favRestaurants, onTapOpen: (r) =>
             context.go("/dashboard/restaurant/${r.id}")),
@@ -416,40 +441,29 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
         const SizedBox(height: 26),
         // ---- .dash-section-head + grid -------------------------------
         Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    filter.isDefault
-                        ? "Good places, great taste"
-                        : "Matches for your craving",
-                    style: const TextStyle(
-                        fontSize: 22, fontWeight: FontWeight.w800),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    filter.isDefault
-                        ? "Your neighborhood favorites, delivered to your door."
-                        : "Every spot that matches what you asked for.",
-                    style: const TextStyle(
-                        fontSize: 12.5, color: AppColors.muted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+            Flexible(
+              child: Text(
+                filter.isDefault
+                    ? "Good places, great taste"
+                    : "Matches for your craving",
+                style: const TextStyle(
+                    fontSize: 22, fontWeight: FontWeight.w800),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (filter.isDefault) ...[
+              const SizedBox(width: 10),
+              _NearbyBadge(count: restaurants.valueOrNull?.items.length),
+            ],
             const Spacer(),
             SectionAction(
               label: filter.isDefault ? "View all →" : "Clear",
               onTap: () {
                 ref.read(discoverFilterProvider.notifier).setCategory(null);
                 ref.read(discoverFilterProvider.notifier).setSearch("");
-                _searchCtl.clear();
+                ref.read(discoverFilterProvider.notifier).setCuisine(null);
               },
             ),
           ],
@@ -806,46 +820,110 @@ class _ActiveOrderBannerState extends ConsumerState<_ActiveOrderBanner> {
   @override
   Widget build(BuildContext context) {
     final order = _order;
-    if (order == null) return const SizedBox.shrink();
+    if (order == null) {
+      // Nothing in flight: the mock's row still has three cells, so show a
+      // quiet "browse" card instead of leaving a hole in the layout.
+      return Container(
+        constraints: const BoxConstraints(minHeight: 168),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: AppColors.brandSoft,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: AppColors.brandLine),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: const BoxDecoration(
+                  color: Colors.white, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: const Icon(Icons.directions_bike_rounded,
+                  size: 18, color: AppColors.brand),
+            ),
+            const SizedBox(height: 12),
+            const Text("Nothing in flight",
+                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            const Text(
+              "Pick a kitchen below and your next order will show up here.",
+              style: TextStyle(
+                  fontSize: 12.5, color: AppColors.inkSoft, height: 1.4),
+            ),
+          ],
+        ),
+      );
+    }
     final status = OrderStatus.from(order.status);
 
     return Container(
-      margin: const EdgeInsets.only(top: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      constraints: const BoxConstraints(minHeight: 168),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: AppColors.brandSoft,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: AppColors.brand, width: 1.1),
+        border: Border.all(color: AppColors.line),
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.directions_bike_rounded,
-              size: 20, color: AppColors.brand),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: GestureDetector(
+        onTap: () => context.go("/dashboard/orders/${order.id}"),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.brandSoft,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              alignment: Alignment.center,
+              child: Icon(status.icon, size: 18, color: status.pillColor),
+            ),
+            const SizedBox(height: 14),
+            Row(
               children: [
-                Text("Order #${order.id} · ${status.label}",
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w800)),
-                Text(
-                    "From ${order.restaurantName} · ${peso(order.total)} "
-                    "— tap to follow your food.",
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.inkSoft)),
+                Flexible(
+                  child: Text("Order #${order.id}",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15.5, fontWeight: FontWeight.w800)),
+                ),
+                const Text(" · ",
+                    style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.muted)),
+                Flexible(
+                  child: Text(status.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.brand)),
+                ),
               ],
             ),
-          ),
-          TextButton(
-            onPressed: () => context.go("/dashboard/orders/${order.id}"),
-            child: Text("Track →",
+            const SizedBox(height: 6),
+            Text(
+              "From ${order.restaurantName} · ${peso(order.total)}",
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12.5, color: AppColors.muted, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            Text("Track →",
                 style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.brand)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

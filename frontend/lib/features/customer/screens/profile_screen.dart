@@ -193,316 +193,458 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
   }
 
   @override
+  /// A white card with the mock's border (no heavy shadow).
+  Widget _card({required Widget child, EdgeInsets? padding}) {
+    return Container(
+      width: double.infinity,
+      padding: padding ?? const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _cardTitle(String title, {String? action, VoidCallback? onAction}) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(title,
+              style: const TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.w800, height: 1.2)),
+        ),
+        if (action != null)
+          GestureDetector(
+            onTap: onAction,
+            child: Text(action,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.brand)),
+          ),
+      ],
+    );
+  }
+
+  /// The save row: an inline message plus the button.
+  Widget _saveRow({
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    return Row(
+      children: [
+        if (_profileMsg != null)
+          Expanded(
+            child: Text(_profileMsg!,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color:
+                        _profileErr ? AppColors.errorInk : AppColors.successInk)),
+          ),
+        CabagoButton(label: label, small: true, onPressed: onPressed),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final addresses = ref.watch(addressesProvider);
     final favorites = ref.watch(favoriteRestaurantsProvider);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text("Your account",
-            style: const TextStyle(
-                fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.02)),
-        const SizedBox(height: 16),
-        // ---- profile card -----------------------------------------
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            boxShadow: AppShadows.soft,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    // ---- profile -----------------------------------------------------
+    final profileCard = _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _cardTitle("Profile"),
+          const SizedBox(height: 16),
+          Row(
             children: [
-              Row(
+              Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                    color: AppColors.brandSoft, shape: BoxShape.circle),
+                alignment: Alignment.center,
+                child: Text(
+                  user != null && user.fullName.isNotEmpty
+                      ? user.fullName[0].toUpperCase()
+                      : "?",
+                  style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(user?.fullName ?? "—",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w800)),
+                    Text(user?.email ?? "",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.muted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _LabeledField(label: "Full name", controller: _name),
+          const SizedBox(height: 12),
+          _LabeledField(label: "Phone number", controller: _phone),
+          const SizedBox(height: 16),
+          _saveRow(
+            label: _saving ? "Saving…" : "Save profile",
+            onPressed: _saving ? null : _saveProfile,
+          ),
+        ],
+      ),
+    );
+
+    // ---- delivery addresses ------------------------------------------
+    final addressesCard = _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _cardTitle("Delivery addresses",
+              action: "Add address", onAction: () => _addOrEditAddress()),
+          const SizedBox(height: 12),
+          addresses.when(
+            loading: () => const Shimmer(
+                child: ListRowsSkeleton(rows: 2, rowHeight: 56)),
+            error: (e, _) => ErrorView(
+              error: e,
+              onRetry: () => ref.invalidate(addressesProvider),
+            ),
+            data: (list) {
+              if (list.isEmpty) {
+                return EmptyView(
+                  icon: Icons.map_outlined,
+                  title: "No addresses saved yet",
+                  message:
+                      "Add one so checkout knows where the food is headed.",
+                  actionLabel: "Add address",
+                  onAction: () => _addOrEditAddress(),
+                  compact: true,
+                );
+              }
+              return Column(
                 children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: const BoxDecoration(
-                        color: AppColors.brand, shape: BoxShape.circle),
-                    alignment: Alignment.center,
-                    child: Text(
-                      user != null && user.fullName.isNotEmpty
-                          ? user.fullName[0].toUpperCase()
-                          : "?",
-                      style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white),
+                  for (var i = 0; i < list.length; i++) ...[
+                    if (i > 0)
+                      const Divider(color: AppColors.line, height: 22),
+                    _AddressRow(
+                      address: list[i],
+                      onEdit: () => _addOrEditAddress(list[i]),
+                      onDelete: () => _deleteAddress(list[i]),
                     ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+
+    // ---- food settings (the IT 107 system fields) --------------------
+    final foodCard = _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _cardTitle("Food settings"),
+          const SizedBox(height: 4),
+          const Text(
+            "Tell us once - the kitchen and the rider see these for you.",
+            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          ),
+          const SizedBox(height: 16),
+          Text("Cuisine preference",
+              style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final cuisine in _cuisines)
+                CravingChip(
+                  label: cuisine,
+                  icon: "",
+                  selected: _cuisine == cuisine,
+                  onTap: () => setState(() => _cuisine = cuisine),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _LabeledField(
+            label: "Allergies / restrictions (optional)",
+            controller: _allergies,
+          ),
+          const SizedBox(height: 12),
+          _LabeledField(
+            label: "Delivery landmark (optional)",
+            controller: _landmark,
+          ),
+          const SizedBox(height: 16),
+          _saveRow(
+            label: _saving ? "Saving…" : "Save food settings",
+            onPressed: _saving ? null : _saveTaste,
+          ),
+        ],
+      ),
+    );
+
+    // ---- favorites ----------------------------------------------------
+    final favoritesCard = _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _cardTitle("Your favorites",
+              action: "Browse spots",
+              onAction: () => context.go("/dashboard")),
+          const SizedBox(height: 14),
+          favorites.maybeWhen(
+            data: (favList) {
+              if (favList.isEmpty) {
+                return Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppColors.cream,
+                    borderRadius: BorderRadius.circular(AppRadius.field),
                   ),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: const Column(
                     children: [
-                      Text(user?.fullName ?? "—",
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w800)),
-                      Text(user?.email ?? "",
-                          style: const TextStyle(
+                      Text("Tap the heart",
+                          style: TextStyle(
+                              fontSize: 13.5, fontWeight: FontWeight.w800)),
+                      SizedBox(height: 4),
+                      Text("on any spot to pin it here.",
+                          style: TextStyle(
                               fontSize: 12.5, color: AppColors.muted)),
                     ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              _LabeledField(label: "Full name", controller: _name),
-              const SizedBox(height: 10),
-              _LabeledField(label: "Phone number", controller: _phone),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  if (_profileMsg != null)
-                    Expanded(
-                      child: Text(_profileMsg!,
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: _profileErr
-                                  ? AppColors.errorInk
-                                  : AppColors.successInk)),
-                    ),
-                  CabagoButton(
-                    label: _saving ? "Saving…" : "Save profile",
-                    small: true,
-                    onPressed: _saving ? null : _saveProfile,
-                  ),
-                ],
-              ),
-            ],
+                );
+              }
+              return LayoutBuilder(builder: (context, box) {
+                final columns = box.maxWidth > 520 ? 2 : 1;
+                if (columns == 1) {
+                  return Column(
+                    children: [
+                      for (final r in favList)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _favoriteTile(r),
+                        ),
+                    ],
+                  );
+                }
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final r in favList)
+                      SizedBox(
+                        width: (box.maxWidth - 12) / 2,
+                        child: _favoriteTile(r),
+                      ),
+                  ],
+                );
+              });
+            },
+            orElse: () => const SizedBox.shrink(),
           ),
-        ),
-        const SizedBox(height: 22),
-        // ---- IT 107 system fields ------------------------------------
-        // Cuisine preference, allergies and the delivery landmark. These
-        // are not decoration: the kitchen sees the allergies on every
-        // order, the rider gets the landmark, and the cuisine preference
-        // leads the Discover feed.
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(AppRadius.card),
-            boxShadow: AppShadows.soft,
+        ],
+      ),
+    );
+
+    final mainColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        profileCard,
+        const SizedBox(height: 18),
+        addressesCard,
+        const SizedBox(height: 18),
+        foodCard,
+        const SizedBox(height: 18),
+        favoritesCard,
+      ],
+    );
+
+    // ---- the right-hand Settings card (mock) --------------------------
+    final settingsCard = _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text("Settings",
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          const _ReduceMotionCard(),
+          const SizedBox(height: 16),
+          const Divider(color: AppColors.line, height: 1),
+          const SizedBox(height: 16),
+          const Text("Delivery area",
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          const Text(
+            "CabaGo delivers inside Cabadbaran City only.",
+            style: TextStyle(
+                fontSize: 12.5, color: AppColors.muted, height: 1.45),
           ),
-          child: Column(
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ---- page header (mock) ---------------------------------------
+        LayoutBuilder(builder: (context, box) {
+          final inline = box.maxWidth > 560;
+          final copy = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.restaurant_menu_rounded,
-                      size: 17, color: AppColors.brand),
-                  const SizedBox(width: 9),
-                  const Text("Your food settings",
-                      style: TextStyle(
-                          fontSize: 14.5, fontWeight: FontWeight.w800)),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                "Tell us once - the kitchen and the rider see these for you.",
-                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-              ),
-              const SizedBox(height: 16),
-              Text("Cuisine preference",
-                  style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12.5, fontWeight: FontWeight.w700)),
+              const Text("YOUR ACCOUNT",
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.1,
+                      color: AppColors.brand)),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final cuisine in _cuisines)
-                    CravingChip(
-                      label: cuisine,
-                      icon: "",
-                      selected: _cuisine == cuisine,
-                      onTap: () => setState(() => _cuisine = cuisine),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _LabeledField(
-                label: "Allergies / restrictions (optional)",
-                controller: _allergies,
-              ),
-              const SizedBox(height: 10),
-              _LabeledField(
-                label: "Delivery landmark (optional)",
-                controller: _landmark,
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  if (_profileMsg != null)
-                    Expanded(
-                      child: Text(_profileMsg!,
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: _profileErr
-                                  ? AppColors.errorInk
-                                  : AppColors.successInk)),
-                    ),
-                  CabagoButton(
-                    label: _saving ? "Saving…" : "Save food settings",
-                    small: true,
-                    onPressed: _saving ? null : _saveTaste,
-                  ),
-                ],
+              const Text("Favorites & profile",
+                  style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.025,
+                      height: 1.15)),
+              const SizedBox(height: 6),
+              const Text(
+                "Tell us once — the kitchen and the rider see these for you.",
+                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        // ---- accessibility (P4 §3b) --------------------------------
-        const _ReduceMotionCard(),
-        const SizedBox(height: 22),
-        // ---- addresses ---------------------------------------------
-        SectionHeader(
-          title: "Delivery addresses",
-          subtitle: "Used at checkout — charges the barangay's delivery fee",
-          compact: true,
-          actionLabel: "Add address",
-          onAction: () => _addOrEditAddress(),
-        ),
-        addresses.when(
-          loading: () => const Shimmer(child: ListRowsSkeleton(rows: 3, rowHeight: 56)),
-          error: (e, _) => ErrorView(
-            error: e,
-            onRetry: () => ref.invalidate(addressesProvider),
-          ),
-          data: (list) {
-            if (list.isEmpty) {
-              return EmptyView(
-                icon: Icons.map_outlined,
-                title: "No addresses saved yet",
-                message:
-                    "Add one so checkout knows where the food is headed.",
-                actionLabel: "Add address",
-                onAction: () => _addOrEditAddress(),
-                compact: true,
-              );
-            }
-            return Column(
-              children: [
-                for (final address in list)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _AddressRow(
-                      address: address,
-                      onEdit: () => _addOrEditAddress(address),
-                      onDelete: () => _deleteAddress(address),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 22),
-        // ---- favorites ----------------------------------------------
-        SectionHeader(
-          title: "Your favorites",
-          subtitle: "Spots you hit the little heart for",
-          compact: true,
-        ),
-        favorites.maybeWhen(
-          data: (favList) {
-            if (favList.isEmpty) {
-              return EmptyView(
-                icon: Icons.favorite_border_rounded,
-                title: "No favorites yet",
-                message: "Tap the heart on any spot to pin it here.",
-                actionLabel: "Browse spots",
-                onAction: () => context.go("/dashboard"),
-                compact: true,
-              );
-            }
-            return Column(
-              children: [
-                for (final r in favList)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius:
-                            BorderRadius.circular(AppRadius.card),
-                        boxShadow: AppShadows.soft,
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 52,
-                            height: 52,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: FoodImage(url: r.imageUrl),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(r.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800)),
-                                Text(
-                                    "${etaLabel(r.deliveryTimeMin, r.deliveryTimeMax)} · ${pesoCompact(r.deliveryFee)}",
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.muted)),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          RoundIconButton(
-                            icon: Icons.favorite_rounded,
-                            highlight: AppColors.brand,
-                            onTap: () {
-                              ref
-                                  .read(favoritesProvider.notifier)
-                                  .toggle(r.id);
-                              ref.invalidate(favoriteRestaurantsProvider);
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          CabagoButton(
-                            label: "Order",
-                            small: true,
-                            onPressed: () =>
-                                context.go("/dashboard/restaurant/${r.id}"),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-          orElse: () => const SizedBox.shrink(),
-        ),
-        const SizedBox(height: 26),
-        Center(
-          child: CabagoButton(
+          );
+          final logout = CabagoButton(
             label: "Log out",
-            style: CabagoButtonStyle.dangerGhost,
+            style: CabagoButtonStyle.ghost,
+            small: true,
             onPressed: () async {
               await ref.read(authControllerProvider.notifier).logout();
               if (context.mounted) context.go("/");
             },
-          ),
-        ),
+          );
+          if (!inline) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [copy, const SizedBox(height: 12), logout],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: copy),
+              const SizedBox(width: 16),
+              logout,
+            ],
+          );
+        }),
+        const SizedBox(height: 22),
+        LayoutBuilder(builder: (context, box) {
+          if (box.maxWidth < 860) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                mainColumn,
+                const SizedBox(height: 18),
+                settingsCard,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: mainColumn),
+              const SizedBox(width: 22),
+              SizedBox(width: 290, child: settingsCard),
+            ],
+          );
+        }),
         const SizedBox(height: 10),
       ],
+    );
+  }
+
+  /// One favorite: the dish photo, name, rating and an Order button.
+  Widget _favoriteTile(Restaurant r) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 2.2,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: FoodImage(url: r.imageUrl),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(r.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.favorite_rounded,
+                  size: 15, color: AppColors.brand),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            "${r.rating.toStringAsFixed(1)} ★ · "
+            "${etaLabel(r.deliveryTimeMin, r.deliveryTimeMax)}",
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(pesoCompact(r.deliveryFee),
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.muted)),
+              const Spacer(),
+              GestureDetector(
+                onTap: () => context.go("/dashboard/restaurant/${r.id}"),
+                child: const Text("Order →",
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brand)),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -831,50 +973,35 @@ class _ReduceMotionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: MotionPrefs.reduced,
-      builder: (context, on, _) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          boxShadow: AppShadows.soft,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: const BoxDecoration(
-                color: AppColors.brandSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.motion_photos_off_rounded,
-                  size: 19, color: AppColors.brand),
+      builder: (context, on, _) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("Reduce motion",
+                    style: TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w800)),
+                SizedBox(height: 3),
+                Text(
+                  "Calms screen movement — page transitions, shimmer "
+                  "loaders and hover lifts stop animating.",
+                  style: TextStyle(
+                      fontSize: 12, color: AppColors.muted, height: 1.4),
+                ),
+              ],
             ),
-            const SizedBox(width: 14),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text("Reduce motion",
-                      style: TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w800)),
-                  SizedBox(height: 3),
-                  Text(
-                    "Calms screen movement — page transitions, shimmer "
-                    "loaders and hover lifts stop animating.",
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
-                  ),
-                ],
-              ),
-            ),
-            Switch.adaptive(
-              value: on,
-              activeThumbColor: AppColors.brand,
-              onChanged: (v) => MotionPrefs.setReduced(v),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 8),
+          Switch.adaptive(
+            value: on,
+            activeThumbColor: AppColors.brand,
+            onChanged: (v) => MotionPrefs.setReduced(v),
+          ),
+        ],
       ),
     );
   }
 }
+

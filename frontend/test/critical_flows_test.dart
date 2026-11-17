@@ -176,7 +176,10 @@ void main() {
         router.routeInformationProvider.value.uri.path == "/dashboard");
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, "/dashboard");
-    expect(find.text("Discover"), findsOneWidget);
+    // The rail nav item and the breadcrumb both say "Discover" - that is
+    // the mock's chrome, so assert the page itself rendered instead.
+    expect(find.text("Discover"), findsWidgets);
+    expect(find.textContaining("what sounds good?"), findsOneWidget);
     expect(fake.has("GET", "/auth/me"), isTrue);
     container.dispose();
   });
