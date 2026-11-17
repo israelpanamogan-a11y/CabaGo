@@ -118,6 +118,7 @@ Map<String, dynamic> _ownerRestaurant() => {
       "rating": 5.0,
       "rating_count": 2,
       "delivery_fee": 35,
+      "opening_hours": "Open every day · 9:00 AM – 9:00 PM",
       "menu_items": [
         {
           "id": 7,
@@ -527,6 +528,59 @@ void main() {
     expect(find.text("Your dishes"), findsOneWidget);
     expect(find.text("Salmon sunshine bowl"), findsOneWidget);
     expect(find.text("Edit"), findsWidgets);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant settings renders the storefront form", (tester) async {
+    setViewport(tester, const Size(1440, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Settings"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Storefront settings"), findsOneWidget);
+    expect(find.text("Shown to customers before they order."), findsOneWidget);
+    expect(find.text("Save storefront"), findsOneWidget);
+    expect(find.text("Storefront"), findsOneWidget);
+    expect(find.text("Restaurant name"), findsOneWidget);
+    expect(find.text("Storefront hours"), findsOneWidget);
+    expect(find.text("Save hours"), findsOneWidget);
+    // The single opening_hours line splits into the two clock fields.
+    expect(find.widgetWithText(TextField, "9:00 AM"), findsOneWidget);
+    expect(find.widgetWithText(TextField, "9:00 PM"), findsOneWidget);
+    expect(find.text("Kitchen controls"), findsOneWidget);
+    expect(find.text("Busy mode"), findsOneWidget);
+
+    await _teardown(tester, container);
+  });
+
+  testWidgets("restaurant settings fits a phone width", (tester) async {
+    setViewport(tester, const Size(420, 900));
+    final fake = installFake();
+    fake.can("GET", "/restaurants/me", {"restaurant": _ownerRestaurant()});
+    fake.can("GET", "/restaurants/me/stats", _ownerStats());
+    fake.can("GET", "/orders", _ownerOrders());
+
+    final container = await _signIn(tester, fake, owner, "/owner");
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text("Settings"));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text("Storefront settings"), findsOneWidget);
+    expect(find.text("Save storefront"), findsOneWidget);
+    expect(find.text("Kitchen controls"), findsOneWidget);
 
     await _teardown(tester, container);
   });
