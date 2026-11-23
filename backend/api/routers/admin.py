@@ -22,6 +22,7 @@ from ..schemas import (
     RoleChangeRequest,
     SettingsUpdateRequest,
     TownProfileUpdateRequest,
+    UserStatusRequest,
     create_values,
     patch_values,
 )
@@ -64,8 +65,18 @@ def list_users(
 ):
     args = {key: value for key, value in request.query_params.items()}
     page, per_page = page_args
+    # "Last active" comes from the security trail, not the users table.
+    last_active = admin_service.last_active_map(db)
+
+    def with_last_active(u) -> dict:
+        from ..serializers import timestamp
+
+        data = serialize_user(u)
+        data["last_active_at"] = timestamp(last_active.get(u.id) or u.created_at)
+        return data
+
     return paginate(
-        db, admin_service.list_users_query(args), serialize_user, page, per_page
+        db, admin_service.list_users_query(args), with_last_active, page, per_page
     )
 
 
@@ -77,6 +88,18 @@ def set_role(
     db: Session = Depends(get_db),
 ):
     user = admin_service.set_role(db, admin, user_id, payload.role)
+    return {"user": serialize_user(user)}
+
+
+@router.patch("/users/{user_id}/status")
+def set_user_status(
+    user_id: int,
+    payload: UserStatusRequest,
+    admin: User = Depends(admin_only),
+    db: Session = Depends(get_db),
+):
+    """Suspend or reactivate an account (the Users table's one button)."""
+    user = admin_service.set_user_active(db, admin, user_id, payload.is_active)
     return {"user": serialize_user(user)}
 
 

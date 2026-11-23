@@ -16,6 +16,7 @@ import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../../core/utils/formatters.dart";
+import "package:intl/intl.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
@@ -40,8 +41,24 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   /// the names, which only works if the column is sized to the avatar +
   /// name block instead of stretching across the leftover space.
   static const double _userColWidth = 260;
-  static const double _userRoleColWidth = 132;
-  static const double _userMoreColWidth = 56;
+  static const double _userRoleColWidth = 120;
+  static const double _userStatusColWidth = 105;
+  static const double _userLastActiveColWidth = 125;
+  static const double _userActionColWidth = 105;
+
+  // Promo codes table column widths.
+  static const double _promoCodeColWidth = 150;
+  static const double _promoStatusColWidth = 105;
+  static const double _promoUsedColWidth = 115;
+  static const double _promoExpiresColWidth = 110;
+  static const double _promoActionColWidth = 95;
+
+  // Town setup table column widths.
+  static const double _townStatusColWidth = 110;
+  static const double _townActionColWidth = 95;
+
+  // Audit log table column widths.
+  static const double _auditWhenColWidth = 110;
 
   String _tab = "dashboard";
   AdminStats? _stats;
@@ -73,6 +90,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   List<Map<String, dynamic>> _promos = [];
   String _promosFilter = "all"; // all | fixed | percent
   String _promoQuery = "";
+  final TextEditingController _promoCodeCtrl = TextEditingController();
+  final TextEditingController _promoValueCtrl = TextEditingController();
+  final TextEditingController _promoLimitCtrl = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  final GlobalKey _promoFormKey = GlobalKey();
   // Town setup tab
   List<Map<String, dynamic>> _barangays = [];
   Map<String, dynamic> _settings = {};
@@ -113,6 +135,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   @override
   void dispose() {
     _poller.stop();
+    _promoCodeCtrl.dispose();
+    _promoValueCtrl.dispose();
+    _promoLimitCtrl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -307,6 +333,18 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       await ApiClient.instance.patch(
         ApiEndpoints.adminUserRole(userId),
         body: {"role": role},
+      );
+      await _load("users", silent: true);
+    } catch (e) {
+      _showError(e);
+    }
+  }
+
+  Future<void> _setUserStatus(int userId, bool currentlyActive) async {
+    try {
+      await ApiClient.instance.patch(
+        ApiEndpoints.adminUserStatus(userId),
+        body: {"is_active": !currentlyActive},
       );
       await _load("users", silent: true);
     } catch (e) {
@@ -1039,6 +1077,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                             : _buildAudit();
 
         final body = SingleChildScrollView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(26, 22, 26, 44),
           child: TabZoomFade(tabKey: _tab, child: bodyContent),
         );
@@ -3462,6 +3501,42 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     );
   }
 
+  Widget _adminPageHeader({
+    required String title,
+    required String sub,
+    required Widget action,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text("ADMIN CONSOLE",
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brand,
+                      letterSpacing: 1.6)),
+              const SizedBox(height: 6),
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.02)),
+              const SizedBox(height: 4),
+              Text(sub,
+                  style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        action,
+      ],
+    );
+  }
+
   Widget _Avatar(String name, {double size = 30}) {
     final parts =
         name.trim().split(RegExp(r"\s+")).where((p) => p.isNotEmpty).toList();
@@ -3519,73 +3594,60 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   Widget _buildUsers() {
     final visible = _visibleUsers;
-    final counts = {
-      "all": _users.length,
-      "customer": _userRoleCount("customer"),
-      "restaurant": _userRoleCount("restaurant"),
-      "rider": _userRoleCount("rider"),
-      "admin": _userRoleCount("admin"),
-    };
-    final visibleIds = visible
-        .map((u) => (u["id"] as num?)?.toInt())
-        .whereType<int>()
-        .toList();
-    final allSelected = visibleIds.isNotEmpty &&
-        visibleIds.every(_selectedUsers.contains);
+    final allCount = _users.length;
+    final customerCount = _userRoleCount("customer");
+    final restaurantCount = _userRoleCount("restaurant");
+    final riderCount = _userRoleCount("rider");
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header — title + Add user (mock: top-right).
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        _adminPageHeader(
+          title: "Users",
+          sub: "Customers, kitchens and riders in one place.",
+          action: CabagoButton(
+            label: "Add user",
+            small: true,
+            onPressed: _showAddUserInfo,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text("Users",
-                      style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.02)),
-                  const SizedBox(height: 4),
-                  Text(
-                      "Manage people and the roles that shape their CabaGo experience.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
-                ],
-              ),
+            _PillChip(
+              label: "All",
+              count: allCount,
+              selected: _usersRole == "all",
+              onTap: () => setState(() => _usersRole = "all"),
             ),
-            CabagoButton(
-              label: "+ Add user",
-              small: true,
-              onPressed: _showAddUserInfo,
+            _PillChip(
+              label: "Customers",
+              count: customerCount,
+              selected: _usersRole == "customer",
+              onTap: () => setState(() => _usersRole = "customer"),
+            ),
+            _PillChip(
+              label: "Restaurants",
+              count: restaurantCount,
+              selected: _usersRole == "restaurant",
+              onTap: () => setState(() => _usersRole = "restaurant"),
+            ),
+            _PillChip(
+              label: "Riders",
+              count: riderCount,
+              selected: _usersRole == "rider",
+              onTap: () => setState(() => _usersRole = "rider"),
             ),
           ],
         ),
         const SizedBox(height: 16),
-        _UnderlineTabs(
-          tabs: [
-            ("all", "All users", counts["all"]!),
-            ("customer", "Customers", counts["customer"]!),
-            ("restaurant", "Restaurants", counts["restaurant"]!),
-            ("rider", "Riders", counts["rider"]!),
-            ("admin", "Admins", counts["admin"]!),
-          ],
-          current: _usersRole,
-          onChanged: (k) => setState(() => _usersRole = k),
-        ),
         _FilterBar(
           children: [
             _SearchBox(
-                hint: "Search name or email",
+                hint: "Search by name or email",
                 onChanged: (v) => setState(() => _usersQuery = v)),
-            const SizedBox(width: 12),
-            _RoleDropdown(
-              value: _usersRole == "all" ? null : _usersRole,
-              onChanged: (v) => setState(() => _usersRole = v ?? "all"),
-            ),
           ],
         ),
         const SizedBox(height: 14),
@@ -3593,30 +3655,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             _TableHeader(
               children: [
-                SizedBox(
-                  width: 40,
-                  child: Checkbox(
-                    value: allSelected,
-                    onChanged: (v) => setState(() {
-                      if (v == true) {
-                        _selectedUsers.addAll(visibleIds);
-                      } else {
-                        _selectedUsers.removeAll(visibleIds);
-                      }
-                    }),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-                // USER header is centred over the fixed-width user column
-                // (avatar + name), matching the mock.
-                _HeaderCell("USER", width: _userColWidth,
-                    align: TextAlign.center),
-                _HeaderCell("EMAIL", flex: 4),
-                // ROLE header is centred over the role dropdown column
-                // (the pills sit centred in the same fixed-width cell).
-                _HeaderCell("ROLE", width: _userRoleColWidth,
-                    align: TextAlign.center),
-                _HeaderCell("MORE", width: _userMoreColWidth,
+                _HeaderCell("USER",
+                    width: _userColWidth, align: TextAlign.left),
+                _HeaderCell("ROLE",
+                    width: _userRoleColWidth, align: TextAlign.center),
+                _HeaderCell("STATUS",
+                    width: _userStatusColWidth, align: TextAlign.center),
+                _HeaderCell("LAST ACTIVE",
+                    width: _userLastActiveColWidth, align: TextAlign.center),
+                _HeaderCell("", width: _userActionColWidth,
                     align: TextAlign.right),
               ],
             ),
@@ -3627,31 +3674,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               )
             else
               ...visible.map(_UserRow),
-            if (_selectedUsers.isNotEmpty)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                child: Row(
-                  children: [
-                    Text("${_selectedUsers.length} selected",
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.inkSoft)),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: _deleteSelectedUsers,
-                      child: const Text("Delete selected",
-                          style: TextStyle(
-                              color: AppColors.danger,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12)),
-                    ),
-                  ],
-                ),
-              ),
             _TableFooter(
-                text: "Showing ${visible.length} of ${_users.length} users"),
+                text: "Showing ${visible.length} of $_users.length users"),
           ],
         ),
         const SizedBox(height: 14),
@@ -3669,6 +3693,50 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       ],
     );
   }
+
+  Widget _rolePill(String role) {
+    final (label, bg, fg) = switch (role) {
+      "restaurant" =>
+        ("Restaurant", AppColors.successBg, AppColors.successInk),
+      "rider" => ("Rider", const Color(0xFFE8F4FD), const Color(0xFF2563EB)),
+      _ => ("Customer", AppColors.errorBg, AppColors.errorInk),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+
+  Widget _statusPill(bool isActive) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: isActive ? AppColors.successBg : AppColors.errorBg,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(isActive ? "Active" : "Suspended",
+          style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: isActive ? AppColors.successInk : AppColors.errorInk)),
+    );
+  }
+
+  Widget _userActionButton(bool isActive, int? id) {
+    return CabagoButton(
+      label: isActive ? "Suspend" : "Reactivate",
+      small: true,
+      style: CabagoButtonStyle.ghost,
+      onPressed: id == null ? null : () => _setUserStatus(id, isActive),
+    );
+  }
+
 
   Widget _RoleDropdown({
     required String? value,
@@ -3749,98 +3817,84 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Widget _UserRow(Map<String, dynamic> u) {
     final id = (u["id"] as num?)?.toInt();
     final name = u["full_name"] as String? ?? "User";
-    final role = (u["role"] as String? ?? "customer");
     final email = u["email"] as String? ?? "";
-    final selected = id != null && _selectedUsers.contains(id);
+    final role = (u["role"] as String? ?? "customer");
+    final isActive = (u["is_active"] as bool?) ?? true;
+    final lastActive = u["last_active_at"] as String?;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: [
           SizedBox(
-            width: 40,
-            child: Checkbox(
-              value: selected,
-              visualDensity: VisualDensity.compact,
-              onChanged: id == null
-                  ? null
-                  : (v) => setState(() {
-                        if (v == true) {
-                          _selectedUsers.add(id);
-                        } else {
-                          _selectedUsers.remove(id);
-                        }
-                      }),
-            ),
-          ),
-          SizedBox(
             width: _userColWidth,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _Avatar(name, size: 32),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink)),
+                Row(
+                  children: [
+                    _Avatar(name, size: 30),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink)),
+                          const SizedBox(height: 2),
+                          Text(email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.inkSoft)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          Expanded(
-            flex: 4,
-            child: Text(email,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.inkSoft)),
-          ),
           SizedBox(
             width: _userRoleColWidth,
-            // Centred in the cell so the ROLE header (also centred) lines
-            // up with the middle of the dropdown, and every pill starts
-            // at the same x with the same width.
+            child: Align(alignment: Alignment.center, child: _rolePill(role)),
+          ),
+          SizedBox(
+            width: _userStatusColWidth,
+            child: Align(
+                alignment: Alignment.center, child: _statusPill(isActive)),
+          ),
+          SizedBox(
+            width: _userLastActiveColWidth,
             child: Align(
               alignment: Alignment.center,
-              child: _UserRolePillDropdown(
-                value: role,
-                onChanged: (v) {
-                  if (id != null) _setUserRole(id, v);
-                },
-              ),
+              child: Text(lastActive == null ? "—" : formatDayLabel(lastActive),
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.inkSoft)),
             ),
           ),
           SizedBox(
-            width: _userMoreColWidth,
+            width: _userActionColWidth,
             child: Align(
               alignment: Alignment.centerRight,
-              child: PopupMenuButton<String>(
-                tooltip: "More actions",
-                icon: const Icon(Icons.more_horiz_rounded,
-                    color: AppColors.muted),
-                onSelected: (v) {
-                  if (v == "delete") _deleteUser(u);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: "delete",
-                    child: Text("Delete user",
-                        style: TextStyle(color: AppColors.danger)),
-                  ),
-                ],
-              ),
+              child: _userActionButton(isActive, id),
             ),
           ),
         ],
       ),
     );
   }
+
 
   Future<void> _deleteSelectedUsers() async {
     final ids = _selectedUsers.toList();
@@ -4503,151 +4557,302 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   // Promo codes tab — "Make every day's a little sweeter."
   // =====================================================================
 
-  List<Map<String, dynamic>> get _visiblePromos {
-    var list = _promos;
-    if (_promosFilter == "fixed") {
-      list = list.where((p) => p["discount_type"] == "fixed").toList();
-    } else if (_promosFilter == "percent") {
-      list = list.where((p) => p["discount_type"] == "percent").toList();
-    }
-    final q = _promoQuery.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      list = list
-          .where((p) =>
-              (p["code"] as String? ?? "").toLowerCase().contains(q) ||
-              (p["description"] as String? ?? "").toLowerCase().contains(q))
-          .toList();
-    }
-    return list;
-  }
+  List<Map<String, dynamic>> get _visiblePromos => List.of(_promos);
 
   Widget _buildPromos() {
     final visible = _visiblePromos;
-    final fixedCount =
-        _promos.where((p) => p["discount_type"] == "fixed").length;
-    final percentCount =
-        _promos.where((p) => p["discount_type"] == "percent").length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header — title + Create promo code (mock: top-right).
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text("Promo codes",
-                      style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.02)),
-                  const SizedBox(height: 4),
-                  Text(
-                      "Manage discounts and minimum order requirements.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
-                ],
-              ),
-            ),
-            CabagoButton(
-              label: "+ Create promo code",
-              small: true,
-              onPressed: _showCreatePromoDialog,
-            ),
-          ],
+        _adminPageHeader(
+          title: "Promo codes",
+          sub: "Create and manage offers for your neighbors.",
+          action: CabagoButton(
+            label: "New promo",
+            small: true,
+            onPressed: _scrollToPromoForm,
+          ),
         ),
         const SizedBox(height: 16),
-        _UnderlineTabs(
-          tabs: [
-            ("all", "All promo codes", _promos.length),
-            ("fixed", "Fixed amount", fixedCount),
-            ("percent", "Percentage", percentCount),
-          ],
-          current: _promosFilter,
-          onChanged: (k) => setState(() => _promosFilter = k),
-        ),
-        _FilterBar(
-          children: [
-            _SearchBox(
-                hint: "Search promo codes",
-                onChanged: (v) => setState(() => _promoQuery = v)),
-            const SizedBox(width: 12),
-            _FilterDropdown(
-              value: _promosFilter,
-              width: 170,
-              options: const [
-                ("all", "All discount types"),
-                ("fixed", "Fixed amount"),
-                ("percent", "Percentage"),
-              ],
-              onChanged: (v) => setState(() => _promosFilter = v ?? "all"),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
         _TableCard(
           children: [
             _TableHeader(
               children: [
-                _HeaderCell("PROMO CODE", flex: 3),
-                _HeaderCell("DISCOUNT", flex: 3),
-                _HeaderCell("MINIMUM ORDER", flex: 2),
-                _HeaderCell("ACTIONS", flex: 3, align: TextAlign.right),
+                _HeaderCell("CODE",
+                    width: _promoCodeColWidth, align: TextAlign.left),
+                _HeaderCell("DETAILS", flex: 3),
+                _HeaderCell("STATUS",
+                    width: _promoStatusColWidth, align: TextAlign.center),
+                _HeaderCell("USED",
+                    width: _promoUsedColWidth, align: TextAlign.center),
+                _HeaderCell("EXPIRES",
+                    width: _promoExpiresColWidth, align: TextAlign.center),
+                _HeaderCell("", width: _promoActionColWidth,
+                    align: TextAlign.right),
               ],
             ),
             if (visible.isEmpty)
               _EmptyTableRow(
-                message: "No promo codes match this filter.",
+                message: "No promo codes yet.",
                 icon: Icons.local_offer_rounded,
               )
             else
               ...visible.map(_PromoRow),
             _TableFooter(
-                text:
-                    "Showing ${visible.length} of ${_promos.length} promo codes"),
+                text: "Showing ${visible.length} of ${_promos.length} promo codes"),
           ],
         ),
-        const SizedBox(height: 22),
-        // Guard-rail section (mock: "A quick check before you activate").
-        const Text("A quick check before you activate",
-            style: TextStyle(
-                fontSize: 15,
+        const SizedBox(height: 24),
+        _NewPromoCard(),
+      ],
+    );
+  }
+
+  Widget _PromoRow(Map<String, dynamic> p) {
+    final code = p["code"] as String? ?? "CODE";
+    final description = p["description"] as String?;
+    final type = (p["discount_type"] as String? ?? "percent");
+    final value = (p["discount_value"] as num?) ?? 0;
+    final isActive = (p["is_active"] as bool?) ?? true;
+    final expiresAt = p["expires_at"] as String?;
+    final timesUsed = (p["times_used"] as num?) ?? 0;
+    final maxUses = (p["max_uses"] as num?);
+
+    final discountText = type == "fixed"
+        ? "₱${pesoCompact(value)} off"
+        : "${value % 1 == 0 ? value.toInt() : value}% off";
+    final details = (description != null && description.isNotEmpty)
+        ? "$discountText · $description"
+        : discountText;
+
+    final expired = !isActive ||
+        (expiresAt != null &&
+            DateTime.tryParse(expiresAt)?.isBefore(DateTime.now()) == true);
+
+    final usedLabel = maxUses == null
+        ? "$timesUsed / —"
+        : "$timesUsed / $maxUses";
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.line)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _promoCodeColWidth,
+            child: Text(code,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .3,
+                    color: AppColors.ink)),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(details,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: AppColors.ink)),
+          ),
+          SizedBox(
+            width: _promoStatusColWidth,
+            child: Align(
+              alignment: Alignment.center,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: expired ? AppColors.errorBg : AppColors.successBg,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(expired ? "Expired" : "Active",
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: expired
+                            ? AppColors.errorInk
+                            : AppColors.successInk)),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _promoUsedColWidth,
+            child: Align(
+              alignment: Alignment.center,
+              child: Text(usedLabel,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.inkSoft)),
+            ),
+          ),
+          SizedBox(
+            width: _promoExpiresColWidth,
+            child: Align(
+              alignment: Alignment.center,
+              child: Text(_promoExpiresLabel(expiresAt),
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.inkSoft)),
+            ),
+          ),
+          SizedBox(
+            width: _promoActionColWidth,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: CabagoButton(
+                label: "Edit",
+                small: true,
+                style: CabagoButtonStyle.ghost,
+                onPressed: () => _showPromoDetailDialog(p),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _promoExpiresLabel(String? iso) {
+    if (iso == null) return "No expiry";
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return "No expiry";
+    final now = DateTime.now();
+    final label = DateFormat("MMM d").format(dt);
+    return dt.year == now.year ? label : "$label, ${dt.year}";
+  }
+
+  Widget _NewPromoCard() {
+    return Container(
+      key: _promoFormKey,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text("New promo code",
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.02)),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: _newPromoField(
+                    label: "Code",
+                    hint: "e.g. LUNCHLOVE",
+                    controller: _promoCodeCtrl),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 1,
+                child: _newPromoField(
+                    label: "Discount (₱ or %)",
+                    hint: "100",
+                    controller: _promoValueCtrl),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 1,
+                child: _newPromoField(
+                    label: "Usage limit",
+                    hint: "200",
+                    controller: _promoLimitCtrl),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          CabagoButton(
+            label: "Create code",
+            small: true,
+            onPressed: _createPromoFromCard,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _newPromoField({
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label,
+            style: const TextStyle(
+                fontSize: 11.5,
                 fontWeight: FontWeight.w800,
-                color: AppColors.ink)),
-        const SizedBox(height: 2),
-        Text("Keep every offer clear for customers at the till.",
-            style: TextStyle(fontSize: 12, color: AppColors.muted)),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            _PromoGuideCard(
-              step: "1",
-              title: "Set the discount",
-              body:
-                  "Choose a fixed peso amount or a percentage off the order. The code must be unique.",
-            ),
-            const SizedBox(width: 12),
-            _PromoGuideCard(
-              step: "2",
-              title: "Review the minimum",
-              body:
-                  "Confirm the minimum spend customers need to use the code before it saves.",
-            ),
-            const SizedBox(width: 12),
-            _PromoGuideCard(
-              step: "3",
-              title: "Control availability",
-              body:
-                  "Open Edit code to review details, and activate or deactivate an offer anytime.",
-            ),
-          ],
+                color: AppColors.muted,
+                letterSpacing: .4)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                borderSide: const BorderSide(color: AppColors.line)),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                borderSide: const BorderSide(color: AppColors.line)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.field),
+                borderSide: const BorderSide(color: AppColors.brand)),
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12, vertical: 12),
+          ),
+          style: const TextStyle(fontSize: 13),
         ),
       ],
     );
   }
+
+  Future<void> _createPromoFromCard() async {
+    final code = _promoCodeCtrl.text.trim().toUpperCase();
+    final value = num.tryParse(_promoValueCtrl.text.trim());
+    final limit = num.tryParse(_promoLimitCtrl.text.trim());
+    if (code.isEmpty || value == null || value <= 0) return;
+    if (limit != null && limit < 1) return;
+    try {
+      await ApiClient.instance.post(ApiEndpoints.adminPromos, body: {
+        "code": code,
+        "discount_type": "percent",
+        "discount_value": value,
+        "min_order": 0,
+        "max_uses": limit,
+        "is_active": true,
+      });
+      _promoCodeCtrl.clear();
+      _promoValueCtrl.clear();
+      _promoLimitCtrl.clear();
+      await _load("promos");
+    } catch (e) {
+      _showError(e);
+    }
+  }
+
+  void _scrollToPromoForm() {
+    final context = _promoFormKey.currentContext;
+    if (context == null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final target = box.localToGlobal(Offset.zero).dy - 160;
+    _scroll.animateTo(target.clamp(0, double.infinity).toDouble(),
+        duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+  }
+
 
   Widget _PromoGuideCard({
     required String step,
@@ -4694,161 +4899,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     height: 1.4)),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _PromoRow(Map<String, dynamic> p) {
-    final code = p["code"] as String? ?? "CODE";
-    final type = (p["discount_type"] as String? ?? "percent");
-    final value = (p["discount_value"] as num?) ?? 0;
-    final minOrder = (p["min_order"] as num?) ?? 0;
-    final isActive = (p["is_active"] as bool?) ?? true;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.line)),
-      ),
-      child: Row(
-        children: [
-          // PROMO CODE - tag tile + code + Copy code link
-          Expanded(
-            flex: 3,
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: AppColors.brandSoft,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Icon(Icons.local_offer_rounded,
-                      size: 15, color: AppColors.brandDark),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(code,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: .3,
-                              color: AppColors.ink)),
-                      const SizedBox(height: 1),
-                      InkWell(
-                        onTap: () => _copyPromoCode(code),
-                        borderRadius: BorderRadius.circular(4),
-                        child: const Text("Copy code",
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.muted)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // DISCOUNT
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                    type == "fixed"
-                        ? "₱${value.toStringAsFixed(2)} off"
-                        : "${value % 1 == 0 ? value.toInt() : value}% off",
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink)),
-                const SizedBox(height: 1),
-                Text(
-                    type == "fixed" ? "Fixed amount" : "Percentage",
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.muted)),
-              ],
-            ),
-          ),
-          // MINIMUM ORDER
-          Expanded(
-            flex: 2,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text("₱${minOrder % 1 == 0 ? minOrder.toInt() : minOrder}",
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink)),
-                const SizedBox(height: 1),
-                const Text("Minimum spend",
-                    style: TextStyle(
-                        fontSize: 11, color: AppColors.muted)),
-              ],
-            ),
-          ),
-          // ACTIONS — Edit code + overflow menu
-          Expanded(
-            flex: 3,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                OutlinedButton(
-                  onPressed: () => _showPromoDetailDialog(p),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.inkSoft,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: AppColors.line),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppRadius.field)),
-                  ),
-                  child: const Text("Edit code",
-                      style: TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(width: 6),
-                PopupMenuButton<String>(
-                  tooltip: "More actions",
-                  icon: const Icon(Icons.more_horiz_rounded,
-                      color: AppColors.muted),
-                  onSelected: (v) {
-                    if (v == "toggle") _togglePromo(code);
-                    if (v == "delete") _deletePromo(code);
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: "toggle",
-                      child: Text(isActive
-                          ? "Deactivate code"
-                          : "Activate code"),
-                    ),
-                    const PopupMenuItem(
-                      value: "delete",
-                      child: Text("Delete code",
-                          style: TextStyle(color: AppColors.danger)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -5467,426 +5517,363 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   Widget _buildTown() {
     final p = _townProfile;
-    if (p == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text("Town setup",
-              style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.02)),
-          const SizedBox(height: 4),
-          Text("Shape where, when, and how CabaGo delivers in your town.",
-              style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
-          const SizedBox(height: 24),
-          _TableCard(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(height: 14),
-                    const Text("Loading town setup...",
-                        style:
-                            TextStyle(fontSize: 13, color: AppColors.muted)),
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: () => _load("town"),
-                      child: const Text("Retry"),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      );
-    }
+    final townName = (p?["name"] as String?) ?? "Cabadbaran City";
     final deliverableList = _barangays
         .where((b) => (b["is_deliverable"] as bool?) == true)
         .toList();
     final deliverableCount = deliverableList.length;
-    final delivery = _townDelivery();
-    final hours = _townHours();
-    final accepting = (p["accepting_orders"] as bool?) ?? true;
-    final townName = (p["name"] as String?) ?? "Cabadbaran";
-    final mode = (_settings["delivery_mode"] as String?) ?? "flat";
-    final wide = MediaQuery.sizeOf(context).width > 900;
-    final statusPillBg = accepting ? AppColors.successBg : const Color(0xFFFEF3E2);
-    final statusPillFg = accepting ? AppColors.successInk : AppColors.statusPreparing;
+    final totalCount = _barangays.length;
+    final defaultFee = (_settings["service_fee"] as num?) ?? 35;
 
-    final townDetailsCard = _townCard(
-      icon: Icons.place_rounded,
-      title: "Town details",
-      subtitle: "The location customers see at checkout.",
-      child: Column(
+    if (p == null) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _townTextField(
-                label: "Town / city name",
-                value: (p["name"] as String?) ?? "",
-                onChanged: (v) => _townProfile!["name"] = v,
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _townDropdown(
-                label: "Province",
-                value: (p["province"] as String?) ?? "Agusan del Norte",
-                options: const [
-                  "Agusan del Norte", "Agusan del Sur", "Surigao del Norte",
-                  "Surigao del Sur", "Cebu", "Bohol", "Leyte",
-                  "Davao del Norte", "Cotabato", "Metro Manila",
-                ],
-                onChanged: (v) => _townProfile!["province"] = v,
-              )),
-            ],
+          _adminPageHeader(
+            title: "Town setup",
+            sub: "Where CabaGo delivers and what it costs.",
+            action: CabagoButton(
+              label: "Add barangay",
+              small: true,
+              onPressed: _showAddBarangayDialog,
+            ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _townDropdown(
-                label: "Country",
-                value: (p["country"] as String?) ?? "Philippines",
-                options: const ["Philippines", "Singapore", "Malaysia", "Indonesia"],
-                onChanged: (v) => _townProfile!["country"] = v,
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _townDropdown(
-                label: "Time zone",
-                value: (p["timezone"] as String?) ?? "Asia/Manila (UTC+8)",
-                options: const [
-                  "Asia/Manila (UTC+8)", "Asia/Manila", "UTC",
-                  "Asia/Singapore", "Asia/Kuala_Lumpur",
-                ],
-                onChanged: (v) => _townProfile!["timezone"] = v,
-              )),
-            ],
+          const SizedBox(height: 24),
+          const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 14),
+                Text("Loading town setup...",
+                    style: TextStyle(fontSize: 13, color: AppColors.muted)),
+              ],
+            ),
           ),
         ],
-      ),
-    );
-    final coverageCard = _townCoverageCard(deliverableList, deliverableCount);
-    final hoursCard = _townCard(
-      icon: Icons.schedule_rounded,
-      title: "Operating hours",
-      subtitle: "Order acceptance hours, in Philippine time.",
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const SizedBox(width: 92),
-              const SizedBox(
-                width: 86,
-                child: Text("DAY",
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.muted,
-                        letterSpacing: .4)),
-              ),
-              const SizedBox(width: 8),
-              const SizedBox(
-                  width: 92,
-                  child: Text("OPENS",
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.muted,
-                          letterSpacing: .4))),
-              const SizedBox(width: 8),
-              const SizedBox(
-                  width: 92,
-                  child: Text("CLOSES",
-                      style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.muted,
-                          letterSpacing: .4))),
-            ],
-          ),
-          const SizedBox(height: 4),
-          for (var i = 0; i < hours.length; i++) _townHoursRow(hours[i], i),
-        ],
-      ),
-      footer: const Text(
-          "Outside these hours, customers can browse but cannot order.",
-          style: TextStyle(fontSize: 12, color: AppColors.muted)),
-    );
-    final deliveryCard = _townCard(
-      icon: Icons.pedal_bike_rounded,
-      title: "Delivery settings",
-      subtitle: "Default fees and timing for this service area.",
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _townMoneyField(
-                label: "Base delivery fee",
-                value: (delivery["base_delivery_fee"] as num?) ?? 35,
-                onChanged: (v) =>
-                    (_townProfile!["delivery"] as Map)["base_delivery_fee"] = v,
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _townMoneyField(
-                label: "Minimum order",
-                value: (delivery["minimum_order"] as num?) ?? 100,
-                onChanged: (v) =>
-                    (_townProfile!["delivery"] as Map)["minimum_order"] = v,
-              )),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: _townIntField(
-                label: "Included distance",
-                value: (delivery["included_km"] as num?) ?? 3,
-                suffix: "km",
-                onChanged: (v) =>
-                    (_townProfile!["delivery"] as Map)["included_km"] = v,
-              )),
-              const SizedBox(width: 12),
-              Expanded(child: _townMoneyField(
-                label: "Additional fee / km",
-                value: (delivery["fee_per_km"] as num?) ?? 10,
-                onChanged: (v) =>
-                    (_townProfile!["delivery"] as Map)["fee_per_km"] = v,
-              )),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _townField(
-                  label: "Estimated delivery",
-                  child: Row(
-                    children: [
-                      Expanded(child: TextFormField(
-                        key: ValueKey("eta-min-$_townRev"),
-                        initialValue: "${(delivery["eta_min"] as num?)?.toInt() ?? 30}",
-                        keyboardType: TextInputType.number,
-                        decoration: _townInput("30"),
-                        style: const TextStyle(fontSize: 13),
-                        onChanged: (v) => setState(() =>
-                            (_townProfile!["delivery"] as Map)["eta_min"] =
-                                num.tryParse(v.trim()) ?? 30),
-                      )),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Text("-",
-                            style: TextStyle(
-                                fontSize: 13, color: AppColors.muted)),
-                      ),
-                      Expanded(child: TextFormField(
-                        key: ValueKey("eta-max-$_townRev"),
-                        initialValue: "${(delivery["eta_max"] as num?)?.toInt() ?? 45}",
-                        keyboardType: TextInputType.number,
-                        decoration: _townInput("45"),
-                        style: const TextStyle(fontSize: 13),
-                        onChanged: (v) => setState(() =>
-                            (_townProfile!["delivery"] as Map)["eta_max"] =
-                                num.tryParse(v.trim()) ?? 45),
-                      )),
-                      const SizedBox(width: 8),
-                      const Text("min",
-                          style: TextStyle(
-                              fontSize: 12, color: AppColors.muted)),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: _townIntField(
-                label: "Last order before closing",
-                value: (delivery["last_order_minutes"] as num?) ?? 15,
-                suffix: "min",
-                onChanged: (v) =>
-                    (_townProfile!["delivery"] as Map)["last_order_minutes"] = v,
-              )),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text("Accept delivery orders",
-                        style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink)),
-                    const SizedBox(height: 2),
-                    Text(
-                        accepting
-                            ? "New orders are accepted in this town."
-                            : "Paused. New orders cannot be placed.",
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.muted)),
-                  ],
-                ),
-              ),
-              Switch(
-                value: accepting,
-                activeThumbColor: AppColors.brand,
-                onChanged: (v) =>
-                    setState(() => _townProfile!["accepting_orders"] = v),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _adminPageHeader(
+          title: "Town setup",
+          sub: "Where CabaGo delivers and what it costs.",
+          action: CabagoButton(
+            label: "Add barangay",
+            small: true,
+            onPressed: _showAddBarangayDialog,
+          ),
+        ),
+        const SizedBox(height: 20),
         Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text("Town setup",
-                      style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.02)),
-                  const SizedBox(height: 4),
-                  Text("Shape where, when, and how CabaGo delivers in your town.",
-                      style:
-                          TextStyle(fontSize: 13.5, color: AppColors.muted)),
-                ],
+              flex: 2,
+              child: _townSummaryCard(
+                color: AppColors.brandSoft,
+                title: townName,
+                subTitle: "Service area",
+                body: "Deliveries stay inside the city.",
               ),
             ),
             const SizedBox(width: 12),
-            OutlinedButton(
-              onPressed:
-                  (_townSaving || !_townDirty()) ? null : _cancelTownEdits,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                side: const BorderSide(color: AppColors.line),
-              ),
-              child: const Text("Cancel"),
-            ),
-            const SizedBox(width: 10),
-            CabagoButton(
-              label: "Save changes",
-              small: true,
-              icon: _townSaving ? null : Icons.check_rounded,
-              onPressed: (_townSaving || !_townDirty()) ? null : _saveTownProfile,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
+            Expanded(
+              child: _townSummaryCard(
                 color: Colors.white,
-                border: Border.all(color: AppColors.line),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.location_city_rounded,
-                      size: 14, color: AppColors.muted),
-                  const SizedBox(width: 8),
-                  Text(townName,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink)),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.keyboard_arrow_down_rounded,
-                      size: 16, color: AppColors.muted),
-                ],
+                title: "$deliverableCount",
+                subTitle: "Barangays serving",
+                body: "Out of $totalCount set up",
               ),
             ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: statusPillBg,
-                borderRadius: BorderRadius.circular(999),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _townSummaryCard(
+                color: Colors.white,
+                title: pesoCompact(defaultFee),
+                subTitle: "Default fee",
+                body: "Per delivery",
               ),
-              child: Text(accepting ? "Active" : "Paused",
-                  style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: statusPillFg)),
             ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text("Live configuration · Saved to checkout",
-                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
-            ),
-            Text("Town ID: ${p["town_id"] ?? "TWN-001"}",
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.muted)),
           ],
         ),
-        const SizedBox(height: 16),
-        if (wide) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: townDetailsCard),
-              const SizedBox(width: 16),
-              Expanded(child: coverageCard),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: hoursCard),
-              const SizedBox(width: 16),
-              Expanded(child: deliveryCard),
-            ],
-          ),
-        ] else ...[
-          townDetailsCard,
-          const SizedBox(height: 16),
-          coverageCard,
-          const SizedBox(height: 16),
-          hoursCard,
-          const SizedBox(height: 16),
-          deliveryCard,
-        ],
-        const SizedBox(height: 16),
-        _operationsSettingsCard(mode),
-        const SizedBox(height: 14),
-        _BottomNote(
-          icon: Icons.info_outline_rounded,
-          text:
-              "Changes apply to new orders only. Existing orders keep their fees. Every saved update is recorded in the audit log.",
-          trailingLabel: "View audit log  ->",
-          onTrailing: () {
-            setState(() => _tab = "audit");
-            _load("audit");
-          },
+        const SizedBox(height: 20),
+        _TableCard(
+          children: [
+            _TableHeader(
+              children: [
+                _HeaderCell("BARANGAY", flex: 2),
+                _HeaderCell("DELIVERY FEE", flex: 2),
+                _HeaderCell("STATUS",
+                    width: _townStatusColWidth, align: TextAlign.center),
+                _HeaderCell("", width: _townActionColWidth,
+                    align: TextAlign.right),
+              ],
+            ),
+            if (_barangays.isEmpty)
+              _EmptyTableRow(
+                message: "No barangays set up yet.",
+                icon: Icons.map_rounded,
+              )
+            else
+              ..._barangays.map(_BarangayRow),
+            _TableFooter(
+                text: "Showing ${_barangays.length} barangay"
+                    "${_barangays.length == 1 ? "" : "s"}"),
+          ],
         ),
       ],
     );
   }
+
+  Widget _townSummaryCard({
+    required Color color,
+    required String title,
+    required String subTitle,
+    required String body,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(title,
+              style: TextStyle(
+                  fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.ink)),
+          const SizedBox(height: 2),
+          Text(subTitle,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkSoft)),
+          const SizedBox(height: 4),
+          Text(body,
+              style: TextStyle(fontSize: 12, color: AppColors.muted)),
+        ],
+      ),
+    );
+  }
+
+  Widget _BarangayRow(Map<String, dynamic> b) {
+    final id = (b["id"] as num?)?.toInt();
+    final name = b["name"] as String? ?? "Barangay";
+    final fee = b["delivery_fee"];
+    final deliverable = (b["is_deliverable"] as bool?) ?? true;
+
+    String feeLabel;
+    if (fee == null) {
+      feeLabel = "Free";
+    } else {
+      final f = (fee as num);
+      feeLabel = f == 0 ? "Free" : "₱${f.toStringAsFixed(2)}";
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(name,
+                style: const TextStyle(fontSize: 13, color: AppColors.ink)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(feeLabel,
+                style: const TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+          ),
+          SizedBox(
+            width: _townStatusColWidth,
+            child: Align(
+              alignment: Alignment.center,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: deliverable
+                      ? AppColors.successBg
+                      : const Color(0xFFFEF3E2),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(deliverable ? "Serving" : "Not yet",
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: deliverable
+                            ? AppColors.successInk
+                            : AppColors.statusPreparing)),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _townActionColWidth,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: CabagoButton(
+                label: "Edit",
+                small: true,
+                style: CabagoButtonStyle.ghost,
+                onPressed: id == null ? null : () => _editBarangayDialog(b),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAddBarangayDialog() async {
+    final nameCtrl = TextEditingController();
+    final feeCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Add barangay",
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: "Barangay name",
+                hintText: "e.g. Poblacion 1",
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: feeCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: "Delivery fee (₱)",
+                hintText: "35.00",
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text("Cancel")),
+          CabagoButton(
+            label: "Add barangay",
+            small: true,
+            onPressed: () async {
+              final name = nameCtrl.text.trim();
+              if (name.isEmpty) return;
+              final fee = num.tryParse(feeCtrl.text.trim());
+              Navigator.of(ctx).pop();
+              await _createBarangay(
+                  name: name, fee: fee, isDeliverable: true);
+            },
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    feeCtrl.dispose();
+  }
+
+  Future<void> _editBarangayDialog(Map<String, dynamic> b) async {
+    final id = (b["id"] as num?)?.toInt();
+    if (id == null) return;
+    final name = b["name"] as String? ?? "Barangay";
+    final feeCtrl = TextEditingController(
+        text: (b["delivery_fee"] as num?)?.toStringAsFixed(2) ?? "");
+    var deliverable = (b["is_deliverable"] as bool?) ?? true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text("Edit $name",
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              Text("Delivery fee",
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.muted)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: feeCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  hintText: "₱35.00",
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Switch(
+                    value: deliverable,
+                    onChanged: (v) => setLocal(() => deliverable = v),
+                    activeThumbColor: AppColors.brand,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(deliverable ? "Serving" : "Not yet",
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.ink)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text("Cancel")),
+            CabagoButton(
+              label: "Save",
+              small: true,
+              onPressed: () async {
+                final fee = num.tryParse(feeCtrl.text.trim());
+                Navigator.of(ctx).pop();
+                var ok = true;
+                if (fee != null) ok = await _setBarangayFee(id, fee);
+                if (ok) ok = await _toggleBarangayCoverage(id, deliverable);
+                if (ok) await _load("town");
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    feeCtrl.dispose();
+  }
+
 
   Widget _operationsSettingsCard(String mode) {
     return _townCard(
@@ -6343,85 +6330,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     );
   }
 
-    Future<void> _showAddBarangayDialog() async {
-    final nameCtrl = TextEditingController();
-    final feeCtrl = TextEditingController();
-    bool deliverable = true;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Add delivery area",
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-        content: SizedBox(
-          width: 400,
-          child: StatefulBuilder(
-            builder: (context, setLocal) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: "Barangay name",
-                    hintText: "e.g. Poblacion 2",
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: feeCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: "Delivery fee (₱, optional)",
-                    hintText: "Leave empty to use the default fee",
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                CheckboxListTile(
-                  value: deliverable,
-                  onChanged: (v) =>
-                      setLocal(() => deliverable = v ?? true),
-                  title: const Text("Deliverable",
-                      style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600)),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text("Cancel"),
-          ),
-          CabagoButton(
-            label: "Add area",
-            small: true,
-            onPressed: () {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              final fee = num.tryParse(feeCtrl.text.trim());
-              Navigator.of(ctx).pop();
-              _createBarangay(
-                name: name,
-                fee: fee,
-                isDeliverable: deliverable,
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-
   // =====================================================================
   // Audit log tab — mock: "Audit log" (expandable, read-only).
   // =====================================================================
@@ -6860,119 +6768,41 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   Widget _buildAudit() {
     final visible = _visibleAuditLogs();
-    final allCount = _auditLogs.length;
-    final accessCount = _auditLogs.where(_auditIsAccess).length;
-    final configCount = _auditLogs.where(_auditIsConfig).length;
-    final actorIds = <int>{
-      for (final v in _auditLogs.map((e) => (e["actor_user_id"] as num?)?.toInt()))
-        if (v != null) v,
-    };
-    final verbs = <String>{
-      for (final e in _auditLogs) _auditVerb(e),
-    };
-    final start = _auditLogs.isEmpty
-        ? 0
-        : ((_auditPage - 1) * _auditPerPage) + 1;
-    final end = _auditLogs.isEmpty
-        ? 0
-        : (((_auditPage) * _auditPerPage) > _auditTotal
-            ? _auditTotal
-            : _auditPage * _auditPerPage);
+    final verbs = <String>{};
+    for (final e in _auditLogs) {
+      verbs.add(_auditActionLabel(e));
+    }
+    final sorted = verbs.toList()..sort();
+    final actionOptions = <(String, String)>[("all", "All actions")]
+      ..addAll(sorted.map((v) => (v, v)));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text("Audit log",
-                      style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.02)),
-                  const SizedBox(height: 4),
-                  Text(
-                      "A clear record of who changed what across your CabaGo workspace.",
-                      style:
-                          TextStyle(fontSize: 13.5, color: AppColors.muted)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            OutlinedButton.icon(
-              onPressed: _exportAudit,
-              icon: const Icon(Icons.ios_share_rounded, size: 15),
-              label: const Text("Export log",
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: AppColors.line),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.field)),
-              ),
-            ),
-          ],
+        _adminPageHeader(
+          title: "Audit log",
+          sub: "A trail of who did what, and when.",
+          action: CabagoButton(
+            label: "Export",
+            small: true,
+            style: CabagoButtonStyle.ghost,
+            onPressed: _exportAudit,
+          ),
         ),
         const SizedBox(height: 16),
-        _UnderlineTabs(
-          tabs: [
-            ("all", "All activity", allCount),
-            ("access", "Access changes", accessCount),
-            ("config", "Configuration changes", configCount),
-          ],
-          current: _auditTab,
-          onChanged: (k) => setState(() => _auditTab = k),
-        ),
         _FilterBar(
           children: [
             _SearchBox(
-              hint: "Search activity or record",
+              hint: "Search actor, action or target",
               onChanged: (v) => setState(() => _auditQuery = v),
             ),
-            const SizedBox(width: 10),
-            _FilterDropdown(
-              value: _auditRange,
-              width: 140,
-              options: const [
-                ("all", "All time"),
-                ("week", "Last 7 days"),
-                ("month", "Last 30 days"),
-              ],
-              onChanged: (v) => setState(() => _auditRange = v ?? "all"),
-            ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             _FilterDropdown(
               value: _auditActionFilter,
-              width: 160,
-              options: [
-                ("all", "All actions"),
-                for (final v in verbs) (v.toLowerCase(), v),
-              ],
+              width: 170,
+              options: actionOptions,
               onChanged: (v) =>
                   setState(() => _auditActionFilter = v ?? "all"),
-            ),
-            const SizedBox(width: 10),
-            _FilterDropdown(
-              value: _auditActorFilter,
-              width: 170,
-              options: [
-                ("all", "All actors"),
-                for (final id in actorIds)
-                  ("$id",
-                      _auditLogs
-                          .where((e) => (e["actor_user_id"] as num?)?.toInt() == id)
-                          .map((e) => _actorName(e))
-                          .firstWhere((n) => n.isNotEmpty, orElse: () => "Admin #$id")),
-              ],
-              onChanged: (v) =>
-                  setState(() => _auditActorFilter = v ?? "all"),
             ),
           ],
         ),
@@ -6981,45 +6811,72 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             _TableHeader(
               children: [
-                _HeaderCell("TIMESTAMP", flex: 2),
-                _HeaderCell("ACTOR", flex: 3),
-                _HeaderCell("ACTION", flex: 3),
-                _HeaderCell("AFFECTED RECORD", flex: 3),
+                _HeaderCell("WHEN",
+                    width: _auditWhenColWidth, align: TextAlign.center),
+                _HeaderCell("ACTOR", flex: 2),
+                _HeaderCell("ACTION", flex: 2),
+                _HeaderCell("TARGET", flex: 2),
               ],
             ),
-            if (_auditLogs.isEmpty)
+            if (visible.isEmpty)
               _EmptyTableRow(
-                message: "No admin actions recorded yet.",
+                message: "No events recorded yet.",
                 icon: Icons.fact_check_rounded,
-              )
-            else if (visible.isEmpty)
-              _EmptyTableRow(
-                message: "No events match these filters.",
-                icon: Icons.search_off_rounded,
               )
             else
               ...visible.map(_AuditRow),
-            _auditFooter(start, end),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            const Icon(Icons.info_outline_rounded,
-                size: 14, color: AppColors.muted),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                  "Audit events are read-only. Expand an event to review the changes.",
-                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
-            ),
-            const Text("Live operational data",
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted)),
           ],
         ),
       ],
     );
   }
+
+  String _auditWhen(String? iso) {
+    if (iso == null) return "—";
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return "—";
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final that = DateTime(dt.year, dt.month, dt.day);
+    final days = today.difference(that).inDays;
+    if (days <= 0) return DateFormat("h:mm a").format(dt);
+    if (days == 1) return "Yesterday";
+    return DateFormat("MMM d").format(dt);
+  }
+
+  String _auditActionLabel(Map<String, dynamic> e) {
+    final action = (e["action"] as String? ?? "").toLowerCase();
+    final detail = (e["detail"] as String? ?? "");
+    if (action.contains("dashboard")) return "Viewed dashboard";
+    if (action.contains("accepted") || detail.contains("accepted")) {
+      return "Accepted order";
+    }
+    if (action.contains("order.created") ||
+        detail.contains("placed order")) {
+      return "Placed order";
+    }
+    if (action.contains("delivered")) return "Marked delivered";
+    if (detail.contains("cash") || detail.contains("₱")) {
+      return "Received cash ${_cashAmount(detail)}";
+    }
+    if (action.contains("user.suspended")) return "Suspended user";
+    if (action.contains("user.reactivated")) return "Reactivated user";
+    if (action.contains("user.role")) return "Changed user role";
+    if (action.contains("order.rider")) return "Assigned rider";
+    if (action.contains("order.status")) return "Changed order status";
+    if (action.contains("barangay")) return "Updated delivery area";
+    if (action.contains("town_profile")) return "Updated town settings";
+    if (action.contains("settings")) return "Updated settings";
+    if (action.contains("review")) return "Removed review";
+    if (detail.isNotEmpty) return detail;
+    return "Updated record";
+  }
+
+  String _cashAmount(String detail) {
+    final m = RegExp(r"₱\s*[\d,.]+").firstMatch(detail);
+    return m != null ? m.group(0)! : "—";
+  }
+
 
   Widget _auditFooter(int start, int end) {
     return Padding(
@@ -7057,165 +6914,49 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   Widget _AuditRow(Map<String, dynamic> e) {
-    final id = (e["id"] as num?)?.toInt();
-    final verb = _auditVerb(e);
-    final summary = _auditSummary(e);
-    final target = _auditTarget(e);
+    final createdAt = e["created_at"] as String?;
     final actorName = _actorName(e);
-    final actorEmail = _userEmail((e["actor_user_id"] as num?)?.toInt()) ?? "";
-    final expanded = id != null && _auditExpanded.contains(id);
+    final action = _auditActionLabel(e);
+    final target = _auditTarget(e);
 
     return Container(
-      decoration: BoxDecoration(
-        color: expanded ? const Color(0xFFFFF7ED) : Colors.white,
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(0),
-          bottomRight: Radius.circular(0),
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          InkWell(
-            onTap: () {
-              if (id == null) return;
-              setState(() {
-                if (_auditExpanded.contains(id)) {
-                  _auditExpanded.remove(id);
-                } else {
-                  _auditExpanded.add(id);
-                }
-              });
-            },
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: AppColors.line)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_formatAuditDate(e["created_at"] as String?),
-                            style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink)),
-                        const SizedBox(height: 1),
-                        Text(_formatAuditTime(e["created_at"] as String?),
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Row(
-                      children: [
-                        _Avatar(actorName, size: 28),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(actorName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink)),
-                              if (actorEmail.isNotEmpty)
-                                Text(actorEmail,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.muted)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: _auditVerbBg(verb),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(verb,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: _auditVerbFg(verb))),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(summary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppColors.muted)),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(target.$1,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink)),
-                              const SizedBox(height: 1),
-                              Text(target.$2,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.muted)),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                            expanded
-                                ? Icons.keyboard_arrow_up_rounded
-                                : Icons.keyboard_arrow_down_rounded,
-                            size: 18,
-                            color: AppColors.muted),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          SizedBox(
+            width: _auditWhenColWidth,
+            child: Text(_auditWhen(createdAt),
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.inkSoft)),
           ),
-          if (expanded) _auditExpandedPane(e, target.$1),
+          Expanded(
+            flex: 2,
+            child: Text(actorName,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(action,
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.inkSoft)),
+          ),
+          Expanded(
+            flex: 2,
+            child: Text(target.$2,
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.inkSoft)),
+          ),
         ],
       ),
     );
   }
+
 
   Widget _auditExpandedPane(Map<String, dynamic> e, String targetTitle) {
     final id = e["id"]?.toString() ?? "";

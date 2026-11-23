@@ -350,6 +350,11 @@ class RoleChangeRequest(APIModel):
     role: str = Field(min_length=1, max_length=20)
 
 
+class UserStatusRequest(APIModel):
+    #: False suspends the account (login is refused), True reactivates it.
+    is_active: bool
+
+
 class PromoCreateRequest(APIModel):
     code: str = Field(min_length=1, max_length=40)
     discount_type: Literal["percent", "fixed"]

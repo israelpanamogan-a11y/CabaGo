@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import ApiError
 from ..db.models import (
+    ActivityLog,
     AppSetting,
     AuditLog,
     Barangay,
@@ -85,6 +86,49 @@ def list_users_query(args: dict):
     if role := args.get("role"):
         query = query.join(Role).where(Role.name == role)
     return query.order_by(User.id)
+
+
+def last_active_map(db: Session) -> dict[int, datetime]:
+    """user id -> most recent security event (handout §13 audit trail).
+
+    The users table has no ``last_login`` column, so the console reads the
+    activity log instead - one grouped query for the whole table. Accounts
+    that never signed in fall back to their creation time.
+    """
+    rows = db.execute(
+        select(ActivityLog.user_id, func.max(ActivityLog.created_at))
+        .where(ActivityLog.user_id.is_not(None))
+        .group_by(ActivityLog.user_id)
+    ).all()
+    return {uid: seen for uid, seen in rows if uid is not None}
+
+
+def set_user_active(
+    db: Session, admin_user: User, user_id: int, is_active: bool
+) -> User:
+    """Suspend (is_active=False) or reactivate an account.
+
+    Suspension is what the login flow checks (auth_service rejects an
+    inactive user), so this is the real "Suspend" the console's button
+    claims to do - and it is audited like every other admin action.
+    """
+    if user_id == admin_user.id:
+        raise ApiError(400, "You can't suspend your own account.")
+    user = db.get(User, user_id)
+    if not user:
+        raise ApiError(404, "User not found.")
+    user.is_active = is_active
+    audit.record(
+        db,
+        actor_user_id=admin_user.id,
+        action="user.reactivated" if is_active else "user.suspended",
+        resource_type="user",
+        resource_id=user.id,
+        detail=f"{user.full_name} <{user.email}>",
+    )
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 def set_role(db: Session, admin_user: User, user_id: int, role_name: str) -> User:
