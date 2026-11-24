@@ -118,6 +118,69 @@ cookie to steal and no URL parameter to guess.
 
 ---
 
+## 12. What makes a password strong?
+
+The password must be **at least 8 characters** (seeded: 8 + (D2 mod 4) = 8)
+and must contain at least one letter and one digit. Beyond that, the
+live meter in the browser classifies the password into three levels:
+
+| Level | Rule |
+|---|---|
+| **Weak** | Fewer than 8 characters, or missing a letter, or missing a digit. |
+| **Medium** | 8+ characters with a letter and a digit, but either shorter than 10 characters or using fewer than 3 of the 4 character classes (lowercase, uppercase, digit, symbol). |
+| **Strong** | 10+ characters using 3 or more of the 4 character classes. |
+
+*Why these rules:* the minimum (8) is the handout's seeded floor and is
+the industry baseline for a password that resists brute force. The 10-character
+threshold for "Strong" reflects NIST guidance that length matters more than
+complexity. Requiring 3 of 4 classes (not all 4) avoids the "Password1!"
+pattern that users invent to satisfy rigid rules — a 10-character phrase
+with mixed case and a digit is stronger than an 8-character scramble.
+
+*What "Weak" blocks:* a Weak password cannot be submitted at all. Medium
+and Strong are both accepted, but the meter nudges the user toward Strong.
+
+*Reasoning:* the meter is a *client-side* convenience that helps the user
+choose a better password. The *server* enforces only the minimum (8 chars,
+letter + digit) — it does not reject Medium passwords, because forcing
+Strong on every account would lock out users who cannot remember complex
+passwords, and a Medium 8-character password is still far better than the
+alternatives (reuse, "password123").
+
+---
+
+## 13. Can a JavaScript file really be hidden?
+
+**No — and we do not try.**
+
+*Why:* a browser loading `js/validate.js` with a `<script>` tag sends
+the same HTTP GET as someone typing that address into the address bar.
+The server cannot tell the two apart, so the file cannot truly be
+hidden — if it were, the page itself would break, because the browser
+could not load it either.
+
+*What we do instead:* the validation JavaScript is served normally from
+`/js/validate.js` (or the Flutter web bundle's equivalent). It is
+readable by anyone who asks. This is fine, because:
+
+1. **Client-side validation is a convenience, not a security control.**
+   It exists to give the user fast feedback and to reduce pointless
+   round-trips. The real rules live on the server.
+2. **The server re-validates every field.** Every validation rule in
+   `validators.dart` / `validators.py` is enforced again in the backend.
+   Deleting the JavaScript file and submitting the form still results in
+   the server refusing the request with the same error messages.
+3. **The protection is the server, not the file.** Hiding the JavaScript
+   would not add security — it would only add obscurity, and obscurity
+   that breaks the page is worse than none.
+
+*What it protects:* nothing, by itself. It improves the user experience.
+*What it does not protect:* the data. The data is protected by server-side
+validation, authentication, authorization, encryption and logging — none
+of which depend on the JavaScript being present or hidden.
+
+---
+
 ## 6. Should the database account be allowed to delete log rows?
 
 **No. The application never deletes a log row, and the database account
