@@ -99,7 +99,7 @@ class Settings(BaseSettings):
         """
         if self.is_production:
             return None
-        return r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+        return r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 
     @property
     def is_production(self) -> bool:

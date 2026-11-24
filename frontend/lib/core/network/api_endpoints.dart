@@ -11,11 +11,12 @@
 ///  - Android emulator:  http://10.0.2.2:8000/api/v1
 ///  - Android device:    `http://<your-LAN-ip>:8000/api/v1`
 ///
-/// We default to 127.0.0.1, NOT localhost: on Windows `localhost` often
-/// resolves to IPv6 ::1 first, but the dev backend binds IPv4 0.0.0.0, so
-/// `http://localhost:8000` gets "connection refused" and the app shows a
-/// false "Can't reach the CabaGo server" error. 127.0.0.1 is always IPv4
-/// and always reaches this machine's backend.
+/// Which host spelling reaches the backend differs per machine and per
+/// browser: on Windows `localhost` may resolve to IPv6 `::1` while the
+/// backend listens on IPv4 only, and some Chrome profiles refuse
+/// `127.0.0.1` but accept `localhost`. Rather than betting on one, the
+/// client starts with [baseUrl] and transparently falls back through
+/// [fallbackBaseUrls] on a refused connection (see `_ResilienceInterceptor`).
 abstract class ApiConfig {
   static const String baseUrl = String.fromEnvironment(
     "API_BASE_URL",
@@ -23,10 +24,28 @@ abstract class ApiConfig {
   );
 
   /// Absolute URL prefix to resolve relative /uploads/... image paths.
-  static const String serverUrl = String.fromEnvironment(
+  static const String defaultServerUrl = String.fromEnvironment(
     "API_SERVER_URL",
     defaultValue: "http://localhost:8000",
   );
+
+  /// Every loopback spelling tried in order when a connection is refused.
+  static const List<String> fallbackBaseUrls = <String>[
+    "http://localhost:8000/api/v1",
+    "http://127.0.0.1:8000/api/v1",
+    "http://[::1]:8000/api/v1",
+  ];
+
+  /// The base URL currently known to answer, kept in sync by the API client
+  /// so later requests (and image URLs) skip the dead hosts.
+  static String activeBaseUrl = baseUrl;
+
+  /// Origin (scheme://host:port) matching [activeBaseUrl].
+  static String get serverUrl {
+    final uri = Uri.tryParse(activeBaseUrl);
+    if (uri == null || uri.host.isEmpty) return defaultServerUrl;
+    return uri.replace(path: "", query: null, fragment: null).toString();
+  }
 }
 
 abstract class ApiEndpoints {

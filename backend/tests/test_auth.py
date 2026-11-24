@@ -200,6 +200,19 @@ def test_login_locks_the_account_after_three_failures(client, seed):
     assert locked.json()["error"]["code"] == "ACCOUNT_LOCKED"
 
 
+def test_unknown_username_lockout_does_not_crash(client, seed):
+    """Reaching a lockout tier for a username that does not exist must still
+    answer with the generic 401.
+
+    The alert email used to be sent to ``user.email`` even when the username
+    matched no row, so the third attempt raised AttributeError and returned a
+    500 instead of the identical "invalid credentials" response.
+    """
+    for _ in range(3):
+        response = _login_step_one(client, "ghost-user-001", "Password123")
+        assert response.status_code == 401, response.text
+
+
 def test_refresh_only_accepts_refresh_tokens(client, seed):
     step_one = _login_step_one(client, "customer@test.ph", TEST_PASSWORD)
     assert step_one.status_code == 200, step_one.text

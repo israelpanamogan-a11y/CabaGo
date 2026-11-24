@@ -344,22 +344,25 @@ def login(db: Session, payload: dict, request=None) -> dict:
                 user_id=user.id if user else None,
                 details=f"failures={failures}",
             )
-            email_service.send_lockout_alert(
-                user.email,
-                failures=failures,
-                tier=int(tier_event[-1]),
-                occurred_at=_now_philippine(),
-                ip_address=ip,
-                user_agent=activity_log.client_agent(request),
-            )
-            activity_log.record(
-                db,
-                activity_log.ALERT_EMAIL_SENT,
-                request=request,
-                username_typed=username,
-                user_id=user.id if user else None,
-                details=tier_event,
-            )
+            # An unknown username has no address to alert, and sending to
+            # `user.email` on None used to crash the request with a 500.
+            if user is not None:
+                email_service.send_lockout_alert(
+                    user.email,
+                    failures=failures,
+                    tier=int(tier_event[-1]),
+                    occurred_at=_now_philippine(),
+                    ip_address=ip,
+                    user_agent=activity_log.client_agent(request),
+                )
+                activity_log.record(
+                    db,
+                    activity_log.ALERT_EMAIL_SENT,
+                    request=request,
+                    username_typed=username,
+                    user_id=user.id,
+                    details=tier_event,
+                )
         if ip_blocked:
             activity_log.record(
                 db,

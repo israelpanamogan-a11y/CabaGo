@@ -86,9 +86,10 @@ ApiException _fromDio(DioException err) {
     case DioExceptionType.connectionError:
     case DioExceptionType.unknown:
       // On Flutter web a refused connection / blocked CORS request also
-      // lands here, so point at the backend explicitly.
+      // lands here. Every loopback spelling has already been tried by
+      // _ResilienceInterceptor, so the backend really is not answering.
       return ApiException(0,
-          "Can't reach the CabaGo server at ${ApiConfig.baseUrl}. Start the backend with `python run.py` (it must listen on 127.0.0.1:8000) and try again.");
+          "Can't reach the CabaGo server. Make sure the backend is running (`python run.py`) and try again.");
     default:
       return ApiException(
           resp?.statusCode ?? 0, "Network error. Please try again.");
@@ -110,20 +111,26 @@ dynamic _unwrap(Response response) {
   return data;
 }
 
-/// Retries transport-level failures (connection refused / timeout) with a
-/// short backoff. On Flutter web these errors also cover a CORS preflight
-/// that raced a backend which was still booting — a few retries let the
-/// request succeed once the server is up, so the user never sees a
-/// misleading "Can't reach the server" banner for a transient blip.
+/// Keeps the app online no matter which loopback spelling the current
+/// machine/browser accepts.
 ///
-/// Only connection-type errors are retried. Real HTTP answers (4xx/5xx)
+/// A refused connection (`connectionError` / timeout) means we never reached
+/// the server, so the first thing to try is the *other* host spellings —
+/// `localhost` vs `127.0.0.1` vs `[::1]` behave differently across Windows,
+/// Chrome profiles and proxy settings. The first one that answers becomes
+/// [ApiConfig.activeBaseUrl] and every later request uses it directly.
+///
+/// If no spelling answers we fall back to a short backoff on the active host,
+/// which covers a backend that was still booting.
+///
+/// Only transport-level errors are handled here. Real HTTP answers (4xx/5xx)
 /// pass straight through — retrying a wrong password or a validation error
 /// would be pointless and would double-send OTP emails.
-class _RetryInterceptor extends Interceptor {
-  _RetryInterceptor(this._dio);
+class _ResilienceInterceptor extends Interceptor {
+  _ResilienceInterceptor(this._dio);
 
   final Dio _dio;
-  static const _delaysMs = [300, 600, 1000, 1500];
+  static const _delaysMs = [250, 500, 1000, 1500];
 
   /// Only genuine transport failures are retried. An `unknown` error can
   /// also be a thrown application/fake-adapter error (tests), so for that
@@ -142,6 +149,7 @@ class _RetryInterceptor extends Interceptor {
         return msg.contains("socketexception") ||
             msg.contains("xmlhttprequest") ||
             msg.contains("failed to load") ||
+            msg.contains("failed to fetch") ||
             msg.contains("connection") ||
             msg.contains("network") ||
             msg.contains("timed out");
@@ -150,16 +158,46 @@ class _RetryInterceptor extends Interceptor {
     }
   }
 
+  /// Hosts to try, excluding [current], most-likely first.
+  List<String> _otherHosts(String current) {
+    final out = <String>[];
+    for (final host in [
+      ApiConfig.activeBaseUrl,
+      ApiConfig.baseUrl,
+      ...ApiConfig.fallbackBaseUrls,
+    ]) {
+      if (host != current && !out.contains(host)) out.add(host);
+    }
+    return out;
+  }
+
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
     if (!_isRetryable(err) ||
-        err.requestOptions.extra["_autoRetrying"] == true) {
+        err.requestOptions.extra["_resilience"] == true) {
       return handler.next(err);
     }
 
     final options = err.requestOptions;
-    // Guard so the nested fetch() does not recurse into another retry loop.
-    options.extra["_autoRetrying"] = true;
+    // Guard so the nested fetch() does not recurse into another loop.
+    options.extra["_resilience"] = true;
+    final originalBase = options.baseUrl;
+
+    // 1) Try the other loopback spellings immediately.
+    for (final host in _otherHosts(originalBase)) {
+      options.baseUrl = host;
+      try {
+        final response = await _dio.fetch(options);
+        // Remember the host that works; later requests skip dead ones.
+        ApiConfig.activeBaseUrl = host;
+        return handler.resolve(response);
+      } on DioException {
+        // Keep trying the next spelling.
+      }
+    }
+
+    // 2) Backoff retries on whichever host is currently known good.
+    options.baseUrl = ApiConfig.activeBaseUrl;
     for (final delay in _delaysMs) {
       await Future<void>.delayed(Duration(milliseconds: delay));
       try {
@@ -169,6 +207,8 @@ class _RetryInterceptor extends Interceptor {
         // Keep retrying with the next backoff step.
       }
     }
+
+    options.baseUrl = originalBase;
     handler.next(err);
   }
 }
@@ -185,7 +225,7 @@ class ApiClient {
       // ApiExceptions (with the server's message + field errors).
     ));
     dio.interceptors
-      ..add(_RetryInterceptor(dio))
+      ..add(_ResilienceInterceptor(dio))
       ..add(_AuthInterceptor(this));
   }
 
@@ -308,8 +348,8 @@ class _AuthInterceptor extends Interceptor {
         await AuthStorage.instance.clearTokens();
         return handler.next(err);
       }
-      final refreshDio =
-          Dio(BaseOptions(baseUrl: ApiConfig.baseUrl, validateStatus: (c) => true));
+      final refreshDio = Dio(BaseOptions(
+          baseUrl: ApiConfig.activeBaseUrl, validateStatus: (c) => true));
       final resp = await refreshDio.post(
         ApiEndpoints.refresh,
         options: Options(headers: {"Authorization": "Bearer $refresh"}),
