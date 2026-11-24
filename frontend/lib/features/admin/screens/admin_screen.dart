@@ -3407,10 +3407,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
       child: Row(
         children: [
-          Text(text,
-              style: const TextStyle(
-                  fontSize: 11.5, color: AppColors.muted)),
-          const Spacer(),
+          Expanded(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 11.5, color: AppColors.muted)),
+          ),
+          const SizedBox(width: 8),
           IconButton(
             onPressed: null,
             icon: const Icon(Icons.chevron_left_rounded,

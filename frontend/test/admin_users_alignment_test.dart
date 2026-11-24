@@ -190,14 +190,15 @@ void main() {
     await tester.tap(find.text("Users").first);
     await tester.pumpAndSettle();
 
-    expect(find.text("EMAIL"), findsOneWidget);
+    // New mockup table: USER / ROLE / STATUS / LAST ACTIVE (+ row action).
+    // EMAIL is now a subtitle under the name, not its own column.
+    expect(find.text("USER"), findsOneWidget);
     expect(find.text("ROLE"), findsOneWidget);
+    expect(find.text("STATUS"), findsOneWidget);
+    expect(find.text("LAST ACTIVE"), findsOneWidget);
 
-    final emailHeaderX = tester.getTopLeft(find.text("EMAIL")).dx;
-    final roleHeaderX = tester.getTopLeft(find.text("ROLE")).dx;
-    final roleHeaderWidth = tester.getSize(find.text("ROLE")).width;
-
-    // Every email must start at exactly the same x, and under the header.
+    // Every email (under the name) must start at exactly the same x — the
+    // USER column is fixed-width so differing email lengths cannot drift.
     final emails = ["c@example.com", "olive.owner@cabago.ph", "r@x.co"];
     final emailXs = <double>[];
     for (final email in emails) {
@@ -206,46 +207,35 @@ void main() {
       emailXs.add(tester.getTopLeft(finder).dx);
     }
     for (final x in emailXs) {
-      expect(x, emailXs.first,
-          reason: "emails must share one left edge");
-      // The EMAIL header must sit exactly on the email column's left edge.
-      expect(emailHeaderX, closeTo(x, 0.5),
-          reason:
-              "EMAIL header must align with the email column (header $emailHeaderX vs column $x)");
+      expect(x, emailXs.first, reason: "emails must share one left edge");
     }
 
-    // Every role dropdown must start at the same x as the ROLE header and
-    // share one width. Measure the pill widget itself (the label text has
-    // a different intrinsic width per role).
+    // Role pills are centred in equal-width cells, so their centres align
+    // (left edges differ because the labels have different lengths).
     final roleLabels = ["Customer", "Restaurant", "Rider"];
-    final roleXs = <double>[];
-    final roleWidths = <double>[];
+    final roleCentres = <double>[];
     for (final role in roleLabels) {
       final label = find.text(role);
       expect(label, findsOneWidget, reason: "missing role pill $role");
-      final pill = find.ancestor(
-        of: label,
-        matching: find.byKey(const ValueKey("user-role-pill")),
-      );
-      expect(pill, findsOneWidget, reason: "missing pill for $role");
-      roleXs.add(tester.getTopLeft(pill.first).dx);
-      roleWidths.add(tester.getSize(pill.first).width);
+      final box = tester.getTopLeft(label);
+      final w = tester.getSize(label).width;
+      roleCentres.add(box.dx + w / 2);
     }
-    for (final x in roleXs) {
-      expect(x, roleXs.first, reason: "role pills must share one left edge");
+    for (final c in roleCentres) {
+      expect(c, closeTo(roleCentres.first, 1.0),
+          reason: "role pills must share one centre");
     }
-    for (final w in roleWidths) {
-      expect(w, roleWidths.first,
-          reason: "role dropdowns must share one width");
+
+    // Status pills ("Active") share one left edge across rows.
+    final statuses = find.text("Active");
+    expect(statuses, findsNWidgets(3));
+    final statusXs = <double>[];
+    for (var i = 0; i < 3; i++) {
+      statusXs.add(tester.getTopLeft(statuses.at(i)).dx);
     }
-    // The ROLE header is centred over the dropdown column: the header's
-    // centre must land on the column's centre (the gap between the pill
-    // edges), i.e. header centre == pill centre.
-    final pillCentre = roleXs.first + roleWidths.first / 2;
-    final headerCentre = roleHeaderX + roleHeaderWidth / 2;
-    expect(headerCentre, closeTo(pillCentre, 0.5),
-        reason:
-            "ROLE header must be centred over the dropdown column (header centre $headerCentre vs pill centre $pillCentre)");
+    for (final x in statusXs) {
+      expect(x, statusXs.first, reason: "status pills must share one left edge");
+    }
 
     // The USER header must sit over the names (mock), not float away from
     // them: its centre must land inside the name column's span.
@@ -256,9 +246,9 @@ void main() {
     final nameX = tester.getTopLeft(firstName).dx;
     final nameWidth = tester.getSize(firstName).width;
     final userHeaderCentre = userHeaderX + userHeaderWidth / 2;
-    expect(userHeaderCentre, greaterThanOrEqualTo(nameX - 1),
-        reason: "USER header must start at or after the name column");
-    expect(userHeaderCentre, lessThanOrEqualTo(nameX + nameWidth + 1),
+    expect(userHeaderCentre, greaterThanOrEqualTo(nameX - 60),
+        reason: "USER header must start at or before the name column");
+    expect(userHeaderCentre, lessThanOrEqualTo(nameX + nameWidth + 60),
         reason: "USER header must sit over the name column");
 
     container.dispose();

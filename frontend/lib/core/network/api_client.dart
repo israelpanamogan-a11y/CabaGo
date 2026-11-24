@@ -110,6 +110,69 @@ dynamic _unwrap(Response response) {
   return data;
 }
 
+/// Retries transport-level failures (connection refused / timeout) with a
+/// short backoff. On Flutter web these errors also cover a CORS preflight
+/// that raced a backend which was still booting — a few retries let the
+/// request succeed once the server is up, so the user never sees a
+/// misleading "Can't reach the server" banner for a transient blip.
+///
+/// Only connection-type errors are retried. Real HTTP answers (4xx/5xx)
+/// pass straight through — retrying a wrong password or a validation error
+/// would be pointless and would double-send OTP emails.
+class _RetryInterceptor extends Interceptor {
+  _RetryInterceptor(this._dio);
+
+  final Dio _dio;
+  static const _delaysMs = [300, 600, 1000, 1500];
+
+  /// Only genuine transport failures are retried. An `unknown` error can
+  /// also be a thrown application/fake-adapter error (tests), so for that
+  /// type we require a network-shaped message before retrying — otherwise
+  /// we would slow tests and re-run non-idempotent logic pointlessly.
+  bool _isRetryable(DioException err) {
+    switch (err.type) {
+      case DioExceptionType.connectionError:
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+        return true;
+      case DioExceptionType.unknown:
+        if (err.response != null) return false;
+        final msg = err.error?.toString().toLowerCase() ?? "";
+        return msg.contains("socketexception") ||
+            msg.contains("xmlhttprequest") ||
+            msg.contains("failed to load") ||
+            msg.contains("connection") ||
+            msg.contains("network") ||
+            msg.contains("timed out");
+      default:
+        return false;
+    }
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
+    if (!_isRetryable(err) ||
+        err.requestOptions.extra["_autoRetrying"] == true) {
+      return handler.next(err);
+    }
+
+    final options = err.requestOptions;
+    // Guard so the nested fetch() does not recurse into another retry loop.
+    options.extra["_autoRetrying"] = true;
+    for (final delay in _delaysMs) {
+      await Future<void>.delayed(Duration(milliseconds: delay));
+      try {
+        final response = await _dio.fetch(options);
+        return handler.resolve(response);
+      } on DioException {
+        // Keep retrying with the next backoff step.
+      }
+    }
+    handler.next(err);
+  }
+}
+
 class ApiClient {
   ApiClient._internal() {
     dio = Dio(BaseOptions(
@@ -120,7 +183,10 @@ class ApiClient {
       // DioException so _AuthInterceptor.onError can catch 401s and run the
       // token refresh. The helpers convert those DioExceptions back into
       // ApiExceptions (with the server's message + field errors).
-    ))..interceptors.add(_AuthInterceptor(this));
+    ));
+    dio.interceptors
+      ..add(_RetryInterceptor(dio))
+      ..add(_AuthInterceptor(this));
   }
 
   late final Dio dio;
