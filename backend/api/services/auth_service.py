@@ -45,6 +45,7 @@ from ..core.validators import (
     password_strength,
     validate_address_part,
     validate_allergies,
+    validate_barangay,
     validate_birthdate,
     validate_cuisine,
     validate_email,
@@ -126,14 +127,9 @@ def register(db: Session, payload: dict, request=None) -> dict:
     purok_street = validate_address_part(
         payload.get("purok_street"), "purok_street", "Purok / Street", title_case=False
     )
-    barangay = validate_address_part(
-        payload.get("barangay"),
-        "barangay",
-        "Barangay",
-        title_case=True,
-        # "Poblacion 2" is a real barangay, so digits are allowed here.
-        allow_digits=True,
-    )
+    # "Bay-ang" (hyphen) and "Poblacion 2" (digit) are real barangays, so
+    # use the dedicated validator that accepts place-name symbols.
+    barangay = validate_barangay(payload.get("barangay"))
     city = validate_address_part(payload.get("city"), "city", "Municipality / City", title_case=True)
     province = validate_address_part(
         payload.get("province"), "province", "Province", title_case=True

@@ -59,15 +59,25 @@ from the birthdate and stores it.
 | `12 Rizal St!` | `Purok / Street may contain letters, digits and spaces only.` |
 | `12  Rizal` | `Double space is not allowed in Purok / Street.` |
 
-**Barangay / Municipality-City / Province / Country**
+**Barangay** (place-name symbols are allowed — `Bay-ang`, `Poblacion 2`)
 
 | Input | Message |
 |---|---|
 | empty | `Barangay is required.` |
-| `poblacion 2` | `Barangay must be in Title Case.` |
-| `Poblacion-2` | `Barangay may contain letters, digits and spaces only.` |
+| `Poblacion@2` | `Barangay may contain letters, digits, spaces and symbols.` |
 | `Poblacion  2` | `Double space is not allowed in Barangay.` |
 | `X` (too short) | `Barangay must be 2 to 50 characters.` |
+| `Bay-ang`, `Poblacion 2`, `St. John` | accepted |
+
+**Municipality-City / Province / Country** (letters and spaces, Title Case)
+
+| Input | Message |
+|---|---|
+| empty | `Municipality / City is required.` |
+| `cabadbaran city` | `Municipality / City must be in Title Case.` |
+| `Cabadbaran2` | `Municipality / City may contain letters and spaces only.` |
+| `Cabadbaran  City` | `Double space is not allowed in Municipality / City.` |
+| `X` (too short) | `Municipality / City must be 2 to 50 characters.` |
 
 **ZIP Code**
 

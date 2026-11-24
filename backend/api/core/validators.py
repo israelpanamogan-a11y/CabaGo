@@ -38,6 +38,9 @@ TITLE_CASE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?: (?:[A-Z][A-Za-z0-9]*|\d+))*$"
 WORDS_ONLY_RE = re.compile(r"^[A-Za-z ]+$")
 #: Letters, digits and spaces (Barangay - "Poblacion 2" is a real barangay).
 WORDS_DIGITS_RE = re.compile(r"^[A-Za-z0-9 ]+$")
+#: Barangay names carry symbols: "Bay-ang", "St. John", "Don Mariano",
+#: "Purok 3-A". Allow the punctuation that occurs in real PH place names.
+BARANGAY_RE = re.compile(r"^[A-Za-z0-9 '\-.,&/()]+$")
 
 #: Name extensions offered by the dropdown (handout §4.5).
 NAME_EXTENSIONS = ("Jr.", "Sr.", "I", "II", "III", "IV", "IX", "X")
@@ -177,6 +180,30 @@ def validate_address_part(
         _fail(field, f"Double space is not allowed in {label}.")
     if not (3 <= len(text) <= 50):
         _fail(field, f"{label} must be 3 to 50 characters.")
+    return text
+
+
+def validate_barangay(value: str | None) -> str:
+    """Barangay names — letters, digits, spaces and place-name symbols.
+
+    Real Cabadbaran barangays include ``Bay-ang`` (hyphen) and
+    ``Poblacion 2`` (digit), so the generic Title-Case rule is too strict
+    here. We keep the safety rules (no double spaces, 2-50 chars) but allow
+    the punctuation that actually occurs in barangay names.
+    """
+    text = (value or "").strip()
+    if not text:
+        _fail("barangay", "Barangay is required.")
+    if not BARANGAY_RE.match(text):
+        _fail(
+            "barangay",
+            "Barangay may contain letters, digits, spaces and symbols "
+            "(- ' . , & / ( )).",
+        )
+    if "  " in text:
+        _fail("barangay", "Double space is not allowed in Barangay.")
+    if not (2 <= len(text) <= 50):
+        _fail("barangay", "Barangay must be 2 to 50 characters.")
     return text
 
 

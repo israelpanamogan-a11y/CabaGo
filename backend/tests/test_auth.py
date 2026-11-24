@@ -103,6 +103,35 @@ def test_register_with_address_in_cabadbaran(client, seed):
     assert me["addresses"][0]["city"] == "Cabadbaran City"
 
 
+def test_register_accepts_barangay_with_symbols(client, seed):
+    """Real Cabadbaran barangays carry symbols: 'Bay-ang' has a hyphen.
+
+    The old letters/digits/spaces validator rejected them, so registration
+    with a genuine barangay failed. Regression guard.
+    """
+    response = client.post(
+        f"{API}/auth/register",
+        json={
+            **REGISTER,
+            "email": "bayang@test.ph",
+            "username": "bayang01",
+            "purok_street": "9 Rizal St",
+            "barangay": "Bay-ang",
+        },
+    )
+    assert response.status_code == 201, response.text
+    code = read_otp("bayang@test.ph", "Verify_your_account")
+    verified = client.post(
+        f"{API}/auth/register/verify",
+        json={"username": "bayang01", "code": code},
+    )
+    headers = {
+        "Authorization": f"Bearer {verified.json()['tokens']['access_token']}"
+    }
+    me = client.get(f"{API}/users/me", headers=headers).json()
+    assert me["addresses"][0]["barangay"] == "Bay-ang"
+
+
 def test_register_rejects_an_unknown_barangay(client, seed):
     response = client.post(
         f"{API}/auth/register",

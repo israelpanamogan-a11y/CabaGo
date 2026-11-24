@@ -349,9 +349,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           label: "Barangay",
                           hint: "Poblacion 2",
                           icon: Icons.place_outlined,
-                          validator: (v) =>
-                              Validators.titleCasePart(v, "Barangay",
-                                  allowDigits: true),
+                          validator: Validators.barangay,
                         ),
                         const SizedBox(height: 14),
                         Row(

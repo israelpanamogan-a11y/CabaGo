@@ -223,6 +223,21 @@ class Validators {
     return null;
   }
 
+  /// Barangay: letters, digits, spaces and place-name symbols.
+  /// Real Cabadbaran barangays include "Bay-ang" (hyphen) and "Poblacion 2".
+  static String? barangay(String? v) {
+    final value = (v ?? "").trim();
+    if (value.isEmpty) return "Barangay is required.";
+    if (!RegExp(r"^[A-Za-z0-9 '\-.,&/()]+$").hasMatch(value)) {
+      return "Barangay may contain letters, digits, spaces and symbols.";
+    }
+    if (value.contains("  ")) return "Double space is not allowed in Barangay.";
+    if (value.length < 2 || value.length > 50) {
+      return "Barangay must be 2 to 50 characters.";
+    }
+    return null;
+  }
+
   static String? zip(String? v) {
     final value = (v ?? "").trim();
     if (value.isEmpty) return "ZIP Code is required.";
