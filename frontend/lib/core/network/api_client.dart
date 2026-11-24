@@ -88,7 +88,7 @@ ApiException _fromDio(DioException err) {
       // On Flutter web a refused connection / blocked CORS request also
       // lands here, so point at the backend explicitly.
       return ApiException(0,
-          "Can't reach the CabaGo server at ${ApiConfig.baseUrl}. Start the backend with `python run.py` and try again.");
+          "Can't reach the CabaGo server at ${ApiConfig.baseUrl}. Start the backend with `python run.py` (it must listen on 127.0.0.1:8000) and try again.");
     default:
       return ApiException(
           resp?.statusCode ?? 0, "Network error. Please try again.");

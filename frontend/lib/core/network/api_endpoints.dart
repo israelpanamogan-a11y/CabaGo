@@ -10,16 +10,22 @@
 /// Handy physical-device hosts:
 ///  - Android emulator:  http://10.0.2.2:8000/api/v1
 ///  - Android device:    `http://<your-LAN-ip>:8000/api/v1`
+///
+/// We default to 127.0.0.1, NOT localhost: on Windows `localhost` often
+/// resolves to IPv6 ::1 first, but the dev backend binds IPv4 0.0.0.0, so
+/// `http://localhost:8000` gets "connection refused" and the app shows a
+/// false "Can't reach the CabaGo server" error. 127.0.0.1 is always IPv4
+/// and always reaches this machine's backend.
 abstract class ApiConfig {
   static const String baseUrl = String.fromEnvironment(
     "API_BASE_URL",
-    defaultValue: "http://localhost:8000/api/v1",
+    defaultValue: "http://127.0.0.1:8000/api/v1",
   );
 
   /// Absolute URL prefix to resolve relative /uploads/... image paths.
   static const String serverUrl = String.fromEnvironment(
     "API_SERVER_URL",
-    defaultValue: "http://localhost:8000",
+    defaultValue: "http://127.0.0.1:8000",
   );
 }
 
