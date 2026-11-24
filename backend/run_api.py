@@ -15,7 +15,9 @@ import uvicorn
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the CabaGo FastAPI server")
-    parser.add_argument("--host", default=os.getenv("API_HOST", "0.0.0.0"))
+    # Bind dual-stack: :: accepts both IPv6 (::1, which is where
+    # "localhost" resolves on many machines) and IPv4-mapped 127.0.0.1.
+    parser.add_argument("--host", default=os.getenv("API_HOST", "::"))
     parser.add_argument("--port", type=int, default=int(os.getenv("API_PORT", "8000")))
     parser.add_argument("--no-reload", action="store_true")
     args = parser.parse_args()
