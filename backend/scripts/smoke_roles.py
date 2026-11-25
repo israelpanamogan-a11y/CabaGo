@@ -44,7 +44,11 @@ def check(label: str, ok: bool, extra: str = "") -> None:
 
 
 def login(client: TestClient, username: str, password: str) -> dict | None:
-    """The real two-step log-in: captcha, then the emailed code."""
+    """Log in, whichever way the role's flow works.
+
+    The customer and restaurant roles finish with the emailed code;
+    admin and rider get their tokens straight from the password step.
+    """
     captcha_id, answer, _png = captcha_store.issue()
     step_one = client.post(
         "/api/v1/auth/login",
@@ -60,7 +64,13 @@ def login(client: TestClient, username: str, password: str) -> dict | None:
               f"{step_one.text[:120]}")
         failures.append(f"{username} login")
         return None
-    code = step_one.json().get("dev_code")
+
+    body = step_one.json()
+    if "tokens" in body:              # role skips the OTP (admin, rider)
+        token = body["tokens"]["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    code = body.get("dev_code")
     step_two = client.post(
         "/api/v1/auth/login/verify",
         json={"username": username, "code": code},
@@ -81,7 +91,7 @@ def main() -> int:
         headers = {}
         for role, (username, password) in ACCOUNTS.items():
             result = login(client, username, password)
-            check(f"{role} signs in with password + OTP", result is not None)
+            check(f"{role} signs in", result is not None)
             if result:
                 headers[role] = result
 
