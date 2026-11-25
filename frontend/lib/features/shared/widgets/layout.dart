@@ -782,11 +782,21 @@ class AuthShell extends StatelessWidget {
 /// Sidebar tabs inside a persistent shell (`StatefulShellRoute`) are not
 /// route pushes, so there is no `MaterialPageRoute` to animate them - but
 /// they should still feel like one. This reproduces the zoom page
-/// transition (`ZoomPageTransitionsBuilder`): the incoming tab fades in
-/// while scaling from 94% to full size, and the outgoing tab fades out
-/// while scaling back down. Only the content moves; the sidebar, top bar
-/// and bottom nav stay put. Instant when reduced motion is on.
-class TabZoomFade extends StatelessWidget {
+/// transition (`ZoomPageTransitionsBuilder`): on every tab change the
+/// content fades in while scaling from 94% to full size. Only the content
+/// moves; the sidebar, top bar and bottom nav stay put. Instant when
+/// reduced motion is on.
+///
+/// The child is animated *in place* - its element is never moved to a new
+/// parent. An earlier version cross-faded the outgoing and incoming tabs
+/// with an `AnimatedSwitcher` keyed by `tabKey`, but that keeps both copies
+/// mounted during the switch. The customer shell hands every tab the *same*
+/// `StatefulNavigationShell`, which carries go_router's `GlobalKey`, so the
+/// two copies collided: "Duplicate GlobalKey detected in widget tree". The
+/// resulting reparent corrupted the render tree and flooded the console
+/// with layout errors - the app appeared to hang on a tab switch (e.g.
+/// after tracking an order and tapping back).
+class TabZoomFade extends StatefulWidget {
   const TabZoomFade({
     super.key,
     required this.tabKey,
@@ -801,31 +811,55 @@ class TabZoomFade extends StatelessWidget {
   static const double _scaleFrom = 0.94;
 
   @override
+  State<TabZoomFade> createState() => _TabZoomFadeState();
+}
+
+class _TabZoomFadeState extends State<TabZoomFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    // Start settled: the first tab is simply shown, with no entrance
+    // animation (matching the shell's initial state).
+    _controller = AnimationController(
+      vsync: this,
+      duration: Motion.base,
+      value: 1,
+    );
+    _opacity = _controller.drive(CurveTween(curve: Motion.baseCurve));
+    _scale = _controller.drive(
+      Tween<double>(begin: TabZoomFade._scaleFrom, end: 1)
+          .chain(CurveTween(curve: Motion.baseCurve)),
+    );
+  }
+
+  @override
+  void didUpdateWidget(TabZoomFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tabKey == widget.tabKey) return;
+    // Replay the zoom + fade on every tab change. The child keeps its
+    // element, so this never reparents it. Reduced motion collapses the
+    // replay to an instant cut.
+    _controller.duration =
+        MotionPrefs.gate(context) ? Duration.zero : Motion.base;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final gated = MotionPrefs.gate(context);
-    return AnimatedSwitcher(
-      duration: gated ? Duration.zero : Motion.base,
-      switchInCurve: Motion.baseCurve,
-      switchOutCurve: Motion.baseCurve,
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          ...previousChildren,
-          if (currentChild != null) currentChild,
-        ],
-      ),
-      transitionBuilder: (child, animation) {
-        final curved =
-            CurvedAnimation(parent: animation, curve: Motion.baseCurve);
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: curved.drive(Tween<double>(begin: _scaleFrom, end: 1)),
-            child: child,
-          ),
-        );
-      },
-      child: KeyedSubtree(key: ValueKey(tabKey), child: child),
+    return FadeTransition(
+      opacity: _opacity,
+      child: ScaleTransition(scale: _scale, child: widget.child),
     );
   }
 }
