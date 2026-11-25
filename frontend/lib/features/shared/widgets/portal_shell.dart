@@ -308,6 +308,7 @@ class PortalTopBar extends StatelessWidget {
     this.identityInitial,
     this.identityColor = AppColors.brand,
     this.trailing,
+    this.onLogout,
   });
 
   /// "Rider portal" / "Restaurant portal".
@@ -328,6 +329,10 @@ class PortalTopBar extends StatelessWidget {
 
   /// An optional action on the right (Refresh).
   final Widget? trailing;
+
+  /// Ends the session. When given, a log-out button sits at the far right
+  /// of the header, after the identity.
+  final VoidCallback? onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -456,6 +461,27 @@ class PortalTopBar extends StatelessWidget {
                           fontSize: 13.5, fontWeight: FontWeight.w700)),
                 ),
               ],
+            ],
+            if (onLogout != null) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: "Log out",
+                child: GestureDetector(
+                  onTap: onLogout,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.logout_rounded,
+                        size: 17, color: AppColors.ink),
+                  ),
+                ),
+              ),
             ],
           ],
         );

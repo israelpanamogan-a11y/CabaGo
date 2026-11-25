@@ -623,7 +623,14 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
       identityInitial: initial,
       identityColor: AppColors.accentRider,
       trailing: _refreshButton(),
+      onLogout: _logout,
     );
+  }
+
+  /// Ends the session. The router guard sees the signed-out state and
+  /// sends the rider back to /login.
+  Future<void> _logout() async {
+    await ref.read(authControllerProvider.notifier).logout();
   }
 
   Widget _refreshButton() {
