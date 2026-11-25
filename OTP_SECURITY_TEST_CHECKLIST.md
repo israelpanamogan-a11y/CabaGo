@@ -36,6 +36,25 @@ This document validates the implementation of OTP (One-Time Password) security f
 
 ## 4. OTP Security Requirements Checklist
 
+### 4.0 Which roles must prove the emailed code
+
+| Role | Log-in steps | Why |
+|------|--------------|-----|
+| `customer` | password + CAPTCHA **+ emailed OTP** | Self-registered — the code proves the address is real |
+| `restaurant` (owner) | password + CAPTCHA **+ emailed OTP** | Self-registered — the code proves the address is real |
+| `admin` | password + CAPTCHA only | Provisioned account, not self-registered |
+| `rider` | password + CAPTCHA only | Provisioned account, not self-registered |
+
+The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
+
+**Test Procedure:**
+1. [ ] Log in as `admin01` → goes straight to the admin portal, no OTP screen
+2. [ ] Log in as `customer@cabago.ph` → OTP screen appears, code emailed
+3. [ ] Confirm no `/auth/login/verify` call is made for admin (browser network tab)
+4. [ ] Confirm `/auth/login/verify` **is** called for customer
+
+**Result:** [ ] PASS / [ ] FAIL
+
 ### ✅ **4.1 Real Gmail SMTP Email Delivery**
 
 **Requirement:** OTP codes must be sent via real Gmail SMTP with HTML/plain text and exact expiry time.

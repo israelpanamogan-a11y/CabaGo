@@ -109,6 +109,13 @@ class AuthRepository {
     return _persist(data);
   }
 
+  /// Save a session that step one already produced.
+  ///
+  /// The admin and rider roles skip the OTP, so their log-in response
+  /// carries the tokens; store them exactly like step two does.
+  Future<AppUser> completeLoginStepOne(Map<String, dynamic> data) =>
+      _persist(data);
+
   /// Ask for another log-in code (60 second cooldown).
   Future<Map<String, dynamic>?> resendLoginCode(String username) async {
     return resendOtp(ApiEndpoints.loginResend, username);

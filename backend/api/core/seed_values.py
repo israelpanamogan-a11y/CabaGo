@@ -84,6 +84,15 @@ OTP_RESEND_LIMIT = 3
 OTP_RESEND_WINDOW_MINUTES = 15
 OTP_LENGTH = 6
 
+#: Roles that must prove the emailed log-in OTP (handout §8).
+#:
+#: The customer and restaurant-owner accounts are self-registered, so the
+#: emailed code is what proves the address is real. The admin and rider
+#: accounts are provisioned by the system (seeded / created by an admin)
+#: rather than registered by their holder, so they sign in with the
+#: password + CAPTCHA alone.
+OTP_REQUIRED_ROLES = ("customer", "restaurant")
+
 # --- session (handout §8.4) -----------------------------------------
 IDLE_TIMEOUT_MINUTES = 5 + (_d1() % 5)                  # 6
 IDLE_WARNING_MINUTES = IDLE_TIMEOUT_MINUTES - 1         # 5

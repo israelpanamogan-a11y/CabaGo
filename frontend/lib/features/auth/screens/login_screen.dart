@@ -1,8 +1,12 @@
 /// Login - split-screen with branded visual (.auth-wrap).
 ///
-/// Two steps (handout §8): username + password + CAPTCHA, then the
-/// 6-digit code the server emails. The session only exists after the
-/// code is accepted.
+/// Two steps (handout §8) for the customer and restaurant roles:
+/// username + password + CAPTCHA, then the 6-digit code the server
+/// emails. The session only exists after the code is accepted.
+///
+/// The admin and rider roles are provisioned accounts, not
+/// self-registered, so they skip the emailed code: the first step signs
+/// them straight in.
 library;
 
 import "package:flutter/material.dart";
@@ -63,13 +67,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           captchaAnswer: _captcha.text.trim(),
         );
     if (!mounted) return;
-    if (ok) {
-      setState(() => _stepTwo = true);
-    } else {
+    if (!ok) {
       // A new CAPTCHA after every attempt.
       ref.read(captchaControllerProvider.notifier).refresh();
       _captcha.clear();
+      return;
     }
+    // Admin and rider skip the emailed code, so the session already
+    // exists - go straight in. Everyone else moves to the OTP step.
+    if (ref.read(authControllerProvider).valueOrNull?.phase ==
+        AuthPhase.signedIn) {
+      _goHome();
+    } else {
+      setState(() => _stepTwo = true);
+    }
+  }
+
+  /// Send the signed-in user to their role's home.
+  void _goHome() {
+    final home = ref.read(currentUserProvider);
+    final role = home?.role ?? "customer";
+    context.go(role == "admin"
+        ? "/admin"
+        : role == "restaurant"
+            ? "/owner"
+            : role == "rider"
+                ? "/rider"
+                : "/dashboard");
   }
 
   Future<void> _submitOtp() async {
@@ -80,15 +104,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
     if (!mounted) return;
     if (ok) {
-      final home = ref.read(currentUserProvider);
-      final role = home?.role ?? "customer";
-      context.go(role == "admin"
-          ? "/admin"
-          : role == "restaurant"
-              ? "/owner"
-              : role == "rider"
-                  ? "/rider"
-                  : "/dashboard");
+      _goHome();
     }
   }
 

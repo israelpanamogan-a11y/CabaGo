@@ -35,6 +35,7 @@ from ..core.security import create_tokens, hash_password, verify_password
 from ..core.seed_values import (
     FAILURES_BEFORE_FORGOT_LINK,
     OTP_EXPIRY_MINUTES,
+    OTP_REQUIRED_ROLES,
     OTP_RESEND_COOLDOWN_SECONDS,
     OTP_RESEND_LIMIT,
     STUDENT_NUMBER,
@@ -386,13 +387,37 @@ def login(db: Session, payload: dict, request=None, *, background=None) -> dict:
     if not user.is_active:
         raise ApiError(403, "This account has been deactivated.", code="FORBIDDEN")
 
-    # An account that never verified cannot log in (§6.1).
-    if user.email_verified_at is None:
+    role = user.role_name or "customer"
+    otp_required = role in OTP_REQUIRED_ROLES
+
+    # An account that never verified cannot log in (§6.1). Admin and rider
+    # never register, so the check applies only to the OTP roles.
+    if otp_required and user.email_verified_at is None:
         raise ApiError(
             403,
             "Verify your email first. Use the verification code we sent you.",
             code="EMAIL_NOT_VERIFIED",
         )
+
+    # Admin and rider sign in with the password + CAPTCHA alone: no code is
+    # issued, so the session exists the moment the password checks out.
+    if not otp_required:
+        lockout_service.reset_failures(db, username or user.username or user.email)
+        activity_log.record(
+            db,
+            activity_log.LOGIN_SUCCESS,
+            request=request,
+            username_typed=username,
+            user_id=user.id,
+            details=f"role={role} otp_skipped",
+        )
+        db.commit()
+        return {
+            "otp_required": False,
+            "tokens": create_tokens(user.id, role),
+            "user": serialize_me(user),
+            "message": "Signed in.",
+        }
 
     _, code = otp_service.issue(db, otp_service.LOGIN, user.email, user_id=user.id)
     otp_mailer.queue_otp_email(

@@ -43,7 +43,12 @@ def read_otp(email: str, subject_contains: str) -> str:
 
 
 def auth(client, email: str, password: str = TEST_PASSWORD) -> dict[str, str]:
-    """Sign in the way a real user does: password, then the emailed OTP."""
+    """Sign in the way a real user does.
+
+    The customer and restaurant roles finish with the emailed OTP; the
+    admin and rider roles get their tokens straight from the password
+    step, because no code is issued for them.
+    """
     captcha_id, code = captcha()
     response = client.post(
         f"{API}/auth/login",
@@ -55,6 +60,11 @@ def auth(client, email: str, password: str = TEST_PASSWORD) -> dict[str, str]:
         },
     )
     assert response.status_code == 200, response.text
+    body = response.json()
+
+    if "tokens" in body:            # role skips the OTP (admin, rider)
+        return {"Authorization": f"Bearer {body['tokens']['access_token']}"}
+
     otp = read_otp(email, "log-in_code")
     verified = client.post(
         f"{API}/auth/login/verify", json={"username": email, "code": otp}

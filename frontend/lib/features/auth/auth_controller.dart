@@ -116,6 +116,12 @@ class AuthController extends AsyncNotifier<AuthState> {
           captchaId: captchaId,
           captchaAnswer: captchaAnswer,
         );
+        // Admin and rider skip the OTP: step one already returned a
+        // session, so persist those tokens and go straight in.
+        if (result["tokens"] != null) {
+          final user = await _repo.completeLoginStepOne(result);
+          return AuthState(phase: AuthPhase.signedIn, user: user);
+        }
         // Still signed out - the session waits for the OTP. When the
         // server has no mail server it echoes the code back so the demo
         // can finish; carry it to the screen.

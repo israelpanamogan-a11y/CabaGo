@@ -129,3 +129,49 @@ def test_the_email_has_both_versions_and_the_exact_expiry():
 
     assert "<" not in text            # the text part is not HTML
     assert "<div" in html             # the HTML part is
+
+
+# ---------------------------------------------------------------------
+# Which roles need the emailed code (handout §8)
+# ---------------------------------------------------------------------
+def _login_body(client, email: str, password: str = "Password123") -> dict:
+    """Password + CAPTCHA only; whatever the role's flow does next."""
+    captcha_id, code = captcha()
+    response = client.post(
+        LOGIN,
+        json={
+            "username": email,
+            "password": password,
+            "captcha": code,
+            "captcha_id": captcha_id,
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_admin_and_rider_sign_in_without_the_emailed_code(client, seed, db):
+    """Admin and rider are provisioned accounts, so the OTP is skipped."""
+    for email, role in (("admin@test.ph", "admin"), ("rider1@test.ph", "rider")):
+        body = _login_body(client, email)
+
+        assert body["otp_required"] is False
+        assert body["tokens"]["access_token"]
+        assert body["user"]["role"] == role
+
+        # No log-in code was ever issued for them.
+        issued = (
+            db.query(OtpCode)
+            .filter(OtpCode.purpose == "login", OtpCode.target == email)
+            .count()
+        )
+        assert issued == 0
+
+
+def test_customer_and_restaurant_still_need_the_emailed_code(client, seed):
+    """The self-registered roles are unchanged: no tokens before verify."""
+    for email in ("customer@test.ph", "owner1@test.ph"):
+        body = _login_body(client, email)
+
+        assert body["otp_required"] is True
+        assert "tokens" not in body

@@ -391,4 +391,68 @@ void main() {
     container.dispose();
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets("an admin signs in without an emailed code",
+      (WidgetTester tester) async {
+    final fake = FakeAdapter();
+    ApiClient.instance.dio.httpClientAdapter = fake;
+    ApiClient.instance.dio.transformer = SyncTransformer();
+    // Admin (and rider) skip the OTP, so step one already returns the
+    // session - there is no code and no verify call.
+    fake.can("POST", "/auth/login", {
+      "otp_required": false,
+      "message": "Signed in.",
+      "user": {
+        "id": 4,
+        "full_name": "Ada Admin",
+        "email": "admin@cabago.ph",
+        "role": "admin",
+      },
+      "tokens": {
+        "access_token": "admin-access",
+        "refresh_token": "admin-refresh",
+        "token_type": "bearer",
+      },
+    });
+
+    final container = ProviderContainer();
+    final router = container.read(routerProvider);
+    tester.view.physicalSize = const Size(1400, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        parent: container,
+        child: MaterialApp.router(
+          routerDelegate: router.routerDelegate,
+          routeInformationParser: router.routeInformationParser,
+          routeInformationProvider: router.routeInformationProvider,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    router.go("/login");
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "you@cabago.ph"), "admin01");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Your password"), "Admin12345");
+    await tester.enterText(
+        find.widgetWithText(TextFormField, "Type the code"), "ABCDE");
+
+    await tester.tap(find.text("Log in"));
+    await tester.pumpAndSettle();
+
+    // No second step, no verify call - straight into the admin portal.
+    expect(find.text("6-digit code"), findsNothing);
+    expect(fake.calls.contains("POST /auth/login"), isTrue);
+    expect(fake.calls.contains("POST /auth/login/verify"), isFalse);
+    expect(router.routeInformationProvider.value.uri.path, "/admin");
+
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
 }
