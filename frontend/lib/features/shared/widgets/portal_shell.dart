@@ -330,8 +330,8 @@ class PortalTopBar extends StatelessWidget {
   /// An optional action on the right (Refresh).
   final Widget? trailing;
 
-  /// Ends the session. When given, a log-out button sits at the far right
-  /// of the header, after the identity.
+  /// Ends the session. When given, the identity becomes a dropdown whose
+  /// only item is "Sign out" - the same pattern as the admin console.
   final VoidCallback? onLogout;
 
   @override
@@ -435,57 +435,81 @@ class PortalTopBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 14),
-            if (identityName != null) ...[
-              Container(
-                width: 32,
-                height: 32,
-                decoration:
-                    BoxDecoration(color: identityColor, shape: BoxShape.circle),
-                alignment: Alignment.center,
-                child: Text(
-                  identityInitial ?? identityName!.characters.first.toUpperCase(),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white),
-                ),
-              ),
-              if (showName) ...[
-                const SizedBox(width: 10),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: w * 0.18),
-                  child: Text(identityName!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ],
-            if (onLogout != null) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                message: "Log out",
-                child: GestureDetector(
-                  onTap: onLogout,
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.cream,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.line),
+            if (identityName != null)
+              onLogout == null
+                  // Owner portal: a plain identity chip.
+                  ? _identity(
+                      name: identityName!,
+                      color: identityColor,
+                      showName: showName,
+                      maxWidth: w * 0.18,
+                    )
+                  // Rider portal: the chip is a dropdown that signs out,
+                  // exactly like the admin console's account menu.
+                  : PopupMenuButton<String>(
+                      tooltip: "Account",
+                      onSelected: (v) {
+                        if (v == "logout") onLogout!();
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                            value: "logout",
+                            child: Text("Sign out",
+                                style:
+                                    TextStyle(fontWeight: FontWeight.w700))),
+                      ],
+                      child: _identity(
+                        name: identityName!,
+                        color: identityColor,
+                        showName: showName,
+                        maxWidth: w * 0.18,
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.logout_rounded,
-                        size: 17, color: AppColors.ink),
-                  ),
-                ),
-              ),
-            ],
           ],
         );
       }),
+    );
+  }
+
+  /// The signed-in identity chip: avatar, optional name, and - when the
+  /// header owns a log-out - a chevron hinting that the chip opens a menu.
+  Widget _identity({
+    required String name,
+    required Color color,
+    required bool showName,
+    required double maxWidth,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          alignment: Alignment.center,
+          child: Text(
+            identityInitial ?? name.characters.first.toUpperCase(),
+            style: const TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+          ),
+        ),
+        if (showName) ...[
+          const SizedBox(width: 10),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 13.5, fontWeight: FontWeight.w700)),
+          ),
+        ],
+        if (onLogout != null) ...[
+          const SizedBox(width: 4),
+          const Icon(Icons.keyboard_arrow_down_rounded,
+              size: 16, color: AppColors.muted),
+        ],
+      ],
     );
   }
 }
