@@ -8,6 +8,7 @@ import "dart:async";
 import "dart:typed_data";
 
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:google_fonts/google_fonts.dart";
 
@@ -150,7 +151,13 @@ class CaptchaImage extends ConsumerWidget {
 }
 
 /// The six-digit OTP input (register / log-in / reset).
-class OtpField extends StatelessWidget {
+///
+/// Six drawn boxes with ONE real [TextField] stretched invisibly on top of
+/// them. Typing, pasting, backspace and screen readers behave exactly like
+/// a normal field, while the customer sees six separate cells with the
+/// next empty one highlighted. Keeping a single field also keeps
+/// [controller] the single source of truth for the code.
+class OtpField extends StatefulWidget {
   const OtpField({
     super.key,
     required this.controller,
@@ -163,7 +170,22 @@ class OtpField extends StatelessWidget {
   final ValueChanged<String>? onCompleted;
 
   @override
+  State<OtpField> createState() => _OtpFieldState();
+}
+
+class _OtpFieldState extends State<OtpField> {
+  static const int _length = 6;
+
+  void _onChanged(String value) {
+    setState(() {});            // repaint the boxes as characters arrive
+    if (value.length == _length) {
+      widget.onCompleted?.call(value);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final text = widget.controller.text;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -171,30 +193,81 @@ class OtpField extends StatelessWidget {
             style: GoogleFonts.plusJakartaSans(
                 fontSize: 13.5, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
-        TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 8,
+        SizedBox(
+          height: 56,
+          child: Stack(
+            children: [
+              Row(
+                children: [
+                  for (var i = 0; i < _length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(child: _box(i, text)),
+                  ],
+                ],
+              ),
+              // The real input: invisible, on top, covering every box.
+              Positioned.fill(
+                child: TextField(
+                  controller: widget.controller,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(_length),
+                  ],
+                  showCursor: false,
+                  style: const TextStyle(color: Colors.transparent, fontSize: 1),
+                  decoration: const InputDecoration(
+                    // Kept (invisibly) so the single field still carries a
+                    // label for tests and screen readers; the six boxes
+                    // above are what the customer actually sees.
+                    hintText: "000000",
+                    hintStyle:
+                        TextStyle(color: Colors.transparent, fontSize: 1),
+                    counterText: "",
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  onChanged: _onChanged,
+                ),
+              ),
+            ],
           ),
-          decoration: const InputDecoration(
-            hintText: "000000",
-            counterText: "",
-          ),
-          onChanged: (value) {
-            if (value.length == 6) onCompleted?.call(value);
-          },
         ),
-        if (helper != null) ...[
+        if (widget.helper != null) ...[
           const SizedBox(height: 6),
-          Text(helper!,
+          Text(widget.helper!,
               style: GoogleFonts.plusJakartaSans(
                   fontSize: 12, color: AppColors.muted)),
         ],
       ],
+    );
+  }
+
+  /// One cell. The next empty cell is highlighted, so the customer can see
+  /// where the next digit goes without a visible caret.
+  Widget _box(int index, String text) {
+    final filled = index < text.length;
+    final active = index == text.length || (text.length == _length && index == _length - 1);
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: active ? AppColors.brand : AppColors.line,
+          width: active ? 1.6 : 1,
+        ),
+      ),
+      child: Text(
+        filled ? text[index] : "",
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+        ),
+      ),
     );
   }
 }
@@ -264,6 +337,12 @@ class _AuthResendControlState extends State<AuthResendControl> {
     });
   }
 
+  /// 58 -> "0:58". The code lifetime and the resend cooldown are both 60 s,
+  /// so this one countdown is the honest "when does the code die" clock and
+  /// the button reappears exactly when it reaches 0:00.
+  static String _clock(int seconds) =>
+      "${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}";
+
   Future<void> _resend() async {
     if (_busy || _secondsLeft > 0) return;
     setState(() => _busy = true);
@@ -285,10 +364,28 @@ class _AuthResendControlState extends State<AuthResendControl> {
         const Icon(Icons.mail_outline_rounded, size: 15, color: AppColors.muted),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            widget.hint,
-            style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5, color: AppColors.muted),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.hint,
+                style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5, color: AppColors.muted),
+              ),
+              // The code lives exactly as long as the cooldown, so this
+              // line answers "how long do I still have to type it?".
+              const SizedBox(height: 4),
+              Text(
+                waiting
+                    ? "Code expires in ${_clock(_secondsLeft)}"
+                    : "That code has expired - send a new one.",
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: waiting ? AppColors.muted : AppColors.brand,
+                ),
+              ),
+            ],
           ),
         ),
         if (waiting)
@@ -319,7 +416,8 @@ class _AuthResendControlState extends State<AuthResendControl> {
 /// and the deployment is not production - so this panel appears in the
 /// demo and never in a real deployment. Without it the two-step log-in
 /// simply cannot be finished on a laptop with no mail account.
-class AuthDevCodePanel extends StatelessWidget {  const AuthDevCodePanel({
+class AuthDevCodePanel extends StatelessWidget {
+  const AuthDevCodePanel({
     super.key,
     required this.code,
     required this.controller,

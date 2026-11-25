@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -71,8 +72,13 @@ def send(
     to_address: str,
     subject: str,
     body: str,
+    html_body: str | None = None,
 ) -> bool:
     """Send one email. Returns True when it really went out.
+
+    ``body`` is the plain-text version (always present, so old mail clients
+    and screen readers get something useful). ``html_body`` is optional and
+    becomes the second alternative of a multipart message.
 
     A failure is never fatal: the OTP flow still works, the message is
     simply recorded in the log and the outbox folder.
@@ -88,6 +94,9 @@ def send(
     message["To"] = to_address
     message["Subject"] = subject
     message.set_content(body)
+    if html_body:
+        # multipart/alternative: text first, HTML second - the client picks.
+        message.add_alternative(html_body, subtype="html")
 
     try:
         with smtplib.SMTP(config["host"], int(config["port"]), timeout=15) as smtp:
@@ -121,34 +130,99 @@ def _write_to_outbox(to_address: str, subject: str, body: str) -> None:
 
 
 # ---------------------------------------------------------------------
-# The three OTP emails (handout §6.1)
+# The three OTP emails (handout §6.1, §6.3)
 # ---------------------------------------------------------------------
-def _otp_body(purpose_label: str, code: str) -> str:
+OTP_SUBJECTS = {
+    "register": "Verify your account",
+    "login": "Your log-in code",
+    "reset": "Password reset code",
+}
+
+OTP_LABELS = {
+    "register": "verification code",
+    "login": "log-in code",
+    "reset": "password reset code",
+}
+
+
+def otp_subject(purpose: str) -> str:
+    """Subject AND heading, chosen by purpose."""
+    return OTP_SUBJECTS.get(purpose, "Your verification code")
+
+
+def otp_expiry_text() -> str:
+    """The exact clock time the code stops working (Philippine time).
+
+    Handout §6.3 asks for the expiry time, not only "in N minutes", so the
+    reader can see it at a glance without doing arithmetic. The Philippines
+    is UTC+8 all year, so a fixed offset is exact and needs no time-zone
+    database (Windows Python does not ship one).
+    """
+    expires = datetime.now(timezone.utc) + timedelta(
+        hours=8, minutes=OTP_EXPIRY_MINUTES
+    )
+    hour12 = expires.hour % 12 or 12
+    meridiem = "AM" if expires.hour < 12 else "PM"
     return (
+        f"{expires.strftime('%B')} {expires.day}, {expires.year} at "
+        f"{hour12}:{expires.minute:02d} {meridiem}"
+    )
+
+
+def otp_bodies(purpose: str, code: str) -> tuple[str, str]:
+    """Return ``(plain_text, html)`` for one code email.
+
+    Both versions carry the same facts: system name, the code, the exact
+    expiry time, and the ignore line required by the handout.
+    """
+    heading = otp_subject(purpose)
+    label = OTP_LABELS.get(purpose, "verification code")
+    expires = otp_expiry_text()
+
+    text = (
         f"Hello from {SYSTEM_NAME},\n\n"
-        f"Your {purpose_label} is:\n\n"
+        f"{heading}\n\n"
+        f"Your {label} is:\n\n"
         f"    {code}\n\n"
-        f"It expires in {OTP_EXPIRY_MINUTES} minutes.\n\n"
+        f"It expires in {OTP_EXPIRY_MINUTES} minutes, at {expires}.\n\n"
         f"{IGNORE_LINE}\n\n"
         f"{SYSTEM_NAME} - Cabadbaran City, Agusan del Norte\n"
-        f"Student number {STUDENT_NUMBER}"
+        f"Student number {STUDENT_NUMBER}\n"
     )
+
+    html_body = f"""\
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#1f2430;line-height:1.6">
+  <h2 style="margin:0 0 8px">{heading}</h2>
+  <p style="margin:0 0 14px">Your {label} for <strong>{SYSTEM_NAME}</strong> is:</p>
+  <p style="margin:0 0 16px;font-size:34px;font-weight:bold;letter-spacing:10px;
+            background:#fff4ef;border:1px solid #ffd9c7;border-radius:10px;
+            padding:14px 18px;display:inline-block">{code}</p>
+  <p style="margin:0 0 16px">It expires in {OTP_EXPIRY_MINUTES} minutes, at
+     <strong>{expires}</strong> (Philippine time).</p>
+  <p style="margin:0 0 16px;color:#6b7280;font-size:13px">{IGNORE_LINE}</p>
+  <p style="margin:0;color:#9ca3af;font-size:12px">{SYSTEM_NAME} - Cabadbaran City,
+     Agusan del Norte &middot; Student number {STUDENT_NUMBER}</p>
+</div>
+"""
+    return text, html_body
+
+
+def send_otp_email(to_address: str, code: str, purpose: str) -> bool:
+    """One entry point for all three flows: plain text + HTML version."""
+    text, html_body = otp_bodies(purpose, code)
+    return send(to_address, otp_subject(purpose), text, html_body)
 
 
 def send_registration_otp(to_address: str, code: str) -> bool:
-    return send(
-        to_address,
-        "Verify your account",
-        _otp_body("verification code", code),
-    )
+    return send_otp_email(to_address, code, "register")
 
 
 def send_login_otp(to_address: str, code: str) -> bool:
-    return send(to_address, "Your log-in code", _otp_body("log-in code", code))
+    return send_otp_email(to_address, code, "login")
 
 
 def send_reset_otp(to_address: str, code: str) -> bool:
-    return send(to_address, "Password reset code", _otp_body("password reset code", code))
+    return send_otp_email(to_address, code, "reset")
 
 
 # ---------------------------------------------------------------------

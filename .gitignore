@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *.pyo
 .env
+.env.*
+!.env.example
 .venv/
 
 # Backend artifacts (images + backups are not source)

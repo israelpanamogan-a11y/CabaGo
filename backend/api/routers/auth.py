@@ -11,7 +11,7 @@ followed by an OTP and the Change Password step (§10, §11).
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -81,11 +81,14 @@ def captcha(request: Request):
 def register(
     payload: RegisterRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Create an account and email the verification code."""
     request.state.db = db
-    return auth_service.register(db, payload.model_dump(), request=request)
+    return auth_service.register(
+        db, payload.model_dump(), request=request, background=background
+    )
 
 
 @router.post("/register/verify")
@@ -105,12 +108,15 @@ def verify_registration(
 def login(
     payload: LoginRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Step 1 of the log-in: password check, then an OTP is emailed."""
     request.state.db = db
     _require_captcha(payload.model_dump(), request)
-    return auth_service.login(db, payload.model_dump(), request=request)
+    return auth_service.login(
+        db, payload.model_dump(), request=request, background=background
+    )
 
 
 @router.post("/login/verify")
@@ -130,12 +136,13 @@ def verify_login(
 def resend_login_otp(
     payload: ResendOtpRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Send another log-in code (60 s cooldown, 3 per 15 min)."""
     request.state.db = db
     return auth_service.resend_otp(
-        db, otp_service.LOGIN, payload.username, request=request
+        db, otp_service.LOGIN, payload.username, request=request, background=background
     )
 
 
@@ -143,12 +150,13 @@ def resend_login_otp(
 def resend_register_otp(
     payload: ResendOtpRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Send another registration code (60 s cooldown, 3 per 15 min)."""
     request.state.db = db
     return auth_service.resend_otp(
-        db, otp_service.REGISTER, payload.username, request=request
+        db, otp_service.REGISTER, payload.username, request=request, background=background
     )
 
 
@@ -156,12 +164,13 @@ def resend_register_otp(
 def resend_reset_otp(
     payload: ResendOtpRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Send another password-reset code (60 s cooldown, 3 per 15 min)."""
     request.state.db = db
     return auth_service.resend_otp(
-        db, otp_service.RESET, payload.username, request=request
+        db, otp_service.RESET, payload.username, request=request, background=background
     )
 
 
@@ -169,12 +178,15 @@ def resend_reset_otp(
 def forgot_password(
     payload: ForgotPasswordRequest,
     request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Security question, then a reset code by email (handout §10)."""
     request.state.db = db
     _require_captcha(payload.model_dump(), request)
-    return auth_service.forgot_password(db, payload.model_dump(), request=request)
+    return auth_service.forgot_password(
+        db, payload.model_dump(), request=request, background=background
+    )
 
 
 @router.post("/change-password")

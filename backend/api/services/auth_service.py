@@ -63,7 +63,7 @@ from ..core.validators import (
 from ..db.base import utcnow
 from ..db.models import Address, OtpCode, Role, User
 from ..serializers import serialize_me
-from . import activity_log, email_service, lockout_service, otp_service
+from . import activity_log, email_service, lockout_service, otp_mailer, otp_service
 from . import security_service
 
 #: One message for every kind of bad log-in (handout §12, protection 4).
@@ -102,7 +102,7 @@ def _masked_email(email: str | None) -> str:
 # =====================================================================
 # Registration (handout §4, §6)
 # =====================================================================
-def register(db: Session, payload: dict, request=None) -> dict:
+def register(db: Session, payload: dict, request=None, *, background=None) -> dict:
     """Create an unverified account and email the registration OTP."""
     # --- protection 8: honeypot -------------------------------------
     # A hidden field real people never fill. A bot fills it, so the
@@ -240,7 +240,15 @@ def register(db: Session, payload: dict, request=None) -> dict:
     _, code = otp_service.issue(
         db, otp_service.REGISTER, email, user_id=user.id
     )
-    email_service.send_registration_otp(email, code)
+    # The SMTP round trip happens after the response is sent.
+    otp_mailer.queue_otp_email(
+        background,
+        db,
+        to_address=email,
+        code=code,
+        purpose=otp_service.REGISTER,
+        user_id=user.id,
+    )
 
     activity_log.record(
         db,
@@ -311,7 +319,7 @@ def verify_registration(db: Session, username: str, code: str, request=None) -> 
 # =====================================================================
 # Log in (handout §8)
 # =====================================================================
-def login(db: Session, payload: dict, request=None) -> dict:
+def login(db: Session, payload: dict, request=None, *, background=None) -> dict:
     """Step 1: username + password + CAPTCHA. Emails the log-in OTP."""
     username = (payload.get("username") or "").strip()
     ip = activity_log.client_ip(request)
@@ -387,7 +395,14 @@ def login(db: Session, payload: dict, request=None) -> dict:
         )
 
     _, code = otp_service.issue(db, otp_service.LOGIN, user.email, user_id=user.id)
-    email_service.send_login_otp(user.email, code)
+    otp_mailer.queue_otp_email(
+        background,
+        db,
+        to_address=user.email,
+        code=code,
+        purpose=otp_service.LOGIN,
+        user_id=user.id,
+    )
     activity_log.record(
         db,
         activity_log.OTP_SENT,
@@ -415,6 +430,8 @@ def resend_otp(
     purpose: str,
     username: str,
     request=None,
+    *,
+    background=None,
 ) -> dict:
     """Send another one-time code for an account.
 
@@ -459,12 +476,14 @@ def resend_otp(
         )
 
     _, code = otp_service.issue(db, purpose, target, user_id=user.id)
-    if purpose == otp_service.LOGIN:
-        email_service.send_login_otp(target, code)
-    elif purpose == otp_service.REGISTER:
-        email_service.send_registration_otp(target, code)
-    else:
-        email_service.send_reset_otp(target, code)
+    otp_mailer.queue_otp_email(
+        background,
+        db,
+        to_address=target,
+        code=code,
+        purpose=purpose,
+        user_id=user.id,
+    )
 
     activity_log.record(
         db,
@@ -526,7 +545,7 @@ def verify_login(db: Session, username: str, code: str, request=None) -> dict:
 # =====================================================================
 # Forgot / change password (handout §10, §11)
 # =====================================================================
-def forgot_password(db: Session, payload: dict, request=None) -> dict:
+def forgot_password(db: Session, payload: dict, request=None, *, background=None) -> dict:
     """Identify the account, check one security answer, email a reset OTP."""
     username = (payload.get("username") or "").strip()
     ip = activity_log.client_ip(request)
@@ -589,7 +608,14 @@ def forgot_password(db: Session, payload: dict, request=None) -> dict:
         raise ApiError(401, GENERIC_LOGIN_ERROR, code="AUTH")
 
     _, code = otp_service.issue(db, otp_service.RESET, user.email, user_id=user.id)
-    email_service.send_reset_otp(user.email, code)
+    otp_mailer.queue_otp_email(
+        background,
+        db,
+        to_address=user.email,
+        code=code,
+        purpose=otp_service.RESET,
+        user_id=user.id,
+    )
     activity_log.record(
         db,
         activity_log.RESET_REQUESTED,
