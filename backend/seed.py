@@ -142,6 +142,16 @@ ACCOUNTS = [
      "customer", "customer01", None),
     ("owner@cabago.ph", "Owner12345", "Amber Goodbasket", "09123456781",
      "restaurant", "owner01", {"restaurant_name": "The Good Bowl"}),
+    # One owner per seeded storefront, so every restaurant in Discover can
+    # actually take an order (an unmanaged store is refused at checkout).
+    ("owner2@cabago.ph", "Owner12345", "Bianca Buns", "09123456783",
+     "restaurant", "owner02", {"restaurant_name": "Bun & Beyond"}),
+    ("owner3@cabago.ph", "Owner12345", "Paolo Plazza", "09123456784",
+     "restaurant", "owner03", {"restaurant_name": "Plazza Kitchen"}),
+    ("owner4@cabago.ph", "Owner12345", "Karlo Kaon", "09123456785",
+     "restaurant", "owner04", {"restaurant_name": "Kaon sa Cabadbaran"}),
+    ("owner5@cabago.ph", "Owner12345", "Sofia Sweet", "09123456786",
+     "restaurant", "owner05", {"restaurant_name": "Cabadbaran Sweet Spot"}),
     ("rider@cabago.ph", "Rider12345", "Rocky Patrolla", "09123456782",
      "rider", "rider01", {"vehicle": "Motorcycle", "plate_number": "AGN-4321"}),
     ("admin@cabago.ph", "Admin12345", "CabaGo Admin", "09123456780",
@@ -253,7 +263,13 @@ def _seed_accounts(db):
     from api.db.models import PasswordHistory, SecurityAnswer
 
     for email, password, full_name, phone, role_name, username, extra in ACCOUNTS:
+        # Match on the username too: an account whose email changed since
+        # it was seeded (e.g. a demo rider pointed at a real inbox) must be
+        # backfilled, not re-inserted - a second insert would clash on the
+        # unique username.
         user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            user = db.scalar(select(User).where(User.username == username))
         if user:
             # Keep an existing demo account usable with the new flows:
             # it needs a seeded-length username, a verified email and the
