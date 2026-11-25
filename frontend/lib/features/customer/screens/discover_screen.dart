@@ -76,6 +76,14 @@ class _CuisinePreferenceCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        // The highlight row stacks these cards in a plain Column on narrow
+        // viewports, which gives the card unbounded height. A Column that
+        // uses MainAxisSize.max with a Flexible child asserts in that case
+        // ("non-zero flex but incoming height constraints are unbounded"),
+        // which flooded the render tree with exceptions and froze the app.
+        // Shrink-wrapping fixes it and still fills the card in the wide,
+        // stretch-aligned row.
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             width: 38,
