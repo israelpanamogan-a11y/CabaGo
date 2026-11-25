@@ -1125,6 +1125,7 @@ class _DashShellState extends State<DashShell> {
       identityInitial: _initial,
       identityColor: AppColors.brand,
       trailing: const NotificationsBell(poll: false),
+      onLogout: widget.onLogout,
     );
   }
 

@@ -117,6 +117,11 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
     }
   }
 
+  /// Ends the session; the router guard then returns to /login.
+  Future<void> _logout() async {
+    await ref.read(authControllerProvider.notifier).logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -164,6 +169,7 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                               identityName: _restaurantName,
                               identityInitial: _restaurantInitial,
                               identityColor: AppColors.accentRestaurant,
+                              onLogout: _logout,
                             ),
                             // mobile tab switcher
                             if (!wide)
