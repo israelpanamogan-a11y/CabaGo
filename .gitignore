@@ -12,10 +12,17 @@ backend/uploads/
 backend/backups/
 *.dump
 
-# Flutter build output
+# Flutter / Android build output
 frontend/build/
+frontend/android/build/
 frontend/.android/
 frontend/lib/generated_plugin_registrant.dart
+
+# Local temp / logs / Word lock files
+*.log
+~$*
+backups/
+cabago-ui/*.zip
 
 # OS
 .DS_Store
