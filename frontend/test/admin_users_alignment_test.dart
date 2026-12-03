@@ -47,14 +47,17 @@ class FakeAdapter implements HttpClientAdapter {
       if (options.method == "GET") {
         return ResponseBody.fromBytes(
             utf8.encode(jsonEncode({"items": []})), 200,
-            headers: {"content-type": ["application/json"]});
+            headers: {
+              "content-type": ["application/json"]
+            });
       }
       throw StateError(
           "No canned response for ${options.method} ${options.path}");
     }
     final bytes = utf8.encode(jsonEncode(entry.body));
-    return ResponseBody.fromBytes(bytes, entry.statusCode,
-        headers: {"content-type": ["application/json"]});
+    return ResponseBody.fromBytes(bytes, entry.statusCode, headers: {
+      "content-type": ["application/json"]
+    });
   }
 
   @override
@@ -182,8 +185,8 @@ void main() {
       ),
     );
 
-    await pumpUntil(tester, () =>
-        router.routeInformationProvider.value.uri.path == "/admin");
+    await pumpUntil(tester,
+        () => router.routeInformationProvider.value.uri.path == "/admin");
     await tester.pumpAndSettle();
 
     // Open the Users tab from the sidebar.
@@ -234,7 +237,8 @@ void main() {
       statusXs.add(tester.getTopLeft(statuses.at(i)).dx);
     }
     for (final x in statusXs) {
-      expect(x, statusXs.first, reason: "status pills must share one left edge");
+      expect(x, statusXs.first,
+          reason: "status pills must share one left edge");
     }
 
     // The USER header must sit over the names (mock), not float away from
@@ -250,6 +254,120 @@ void main() {
         reason: "USER header must start at or before the name column");
     expect(userHeaderCentre, lessThanOrEqualTo(nameX + nameWidth + 60),
         reason: "USER header must sit over the name column");
+
+    container.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets("promo table columns are balanced and centred",
+      (WidgetTester tester) async {
+    final admin = {
+      "id": 9,
+      "full_name": "Ada Admin",
+      "email": "admin@cabago.ph",
+      "role": "admin",
+    };
+    _mockUserJson = jsonEncode(admin);
+
+    final fake = installFake();
+    fake.can("GET", "/auth/me", {"user": admin});
+    fake.can("GET", "/admin/stats", {
+      "users": 2,
+      "restaurants": 1,
+      "dishes": 2,
+      "orders": 0,
+      "open_orders": 0,
+      "revenue": 0,
+      "riders": 0,
+      "riders_online": 0,
+      "orders_needing_rider": 0,
+    });
+    fake.can("GET", "/admin/orders", {"items": []});
+    fake.can("GET", "/admin/riders", {"items": []});
+    fake.can("GET", "/notifications/unread-count", {"unread": 0});
+    fake.can("GET", "/admin/users", {"items": []});
+    fake.can("GET", "/admin/promos", {
+      "items": [
+        {
+          "id": 1,
+          "code": "HELLOCABA",
+          "description": "First order treat",
+          "discount_type": "fixed",
+          "discount_value": 100,
+          "is_active": true,
+          "expires_at": null,
+          "times_used": 0,
+          "max_uses": null,
+        },
+        {
+          "id": 2,
+          "code": "LUNCHLOVE",
+          "description": "Lunch treat",
+          "discount_type": "percent",
+          "discount_value": 25,
+          "is_active": true,
+          "expires_at": null,
+          "times_used": 0,
+          "max_uses": null,
+        },
+      ]
+    });
+
+    final container = ProviderContainer();
+    final router = container.read(routerProvider);
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        parent: container,
+        child: MaterialApp.router(
+          routerDelegate: router.routerDelegate,
+          routeInformationParser: router.routeInformationParser,
+          routeInformationProvider: router.routeInformationProvider,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    router.go("/admin");
+    await pumpUntil(tester,
+        () => router.routeInformationProvider.value.uri.path == "/admin");
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text("Promo codes").first);
+    await tester.pumpAndSettle();
+    expect(find.text("HELLOCABA"), findsOneWidget);
+
+    // Every header shares a cell with its value, so the two boxes must
+    // start at exactly the same x - the columns cannot drift apart.
+    final pairs = <(String, Finder)>[
+      ("CODE", find.text("HELLOCABA")),
+      ("DETAILS", find.textContaining("First order treat")),
+      ("STATUS", find.text("Active").first),
+      ("USED", find.text("0 / —").first),
+      ("EXPIRES", find.text("No expiry").first),
+    ];
+    for (final (header, value) in pairs) {
+      final headerFinder = find.text(header);
+      expect(headerFinder, findsOneWidget);
+      expect(value, findsOneWidget, reason: "missing value under $header");
+      expect(tester.getCenter(headerFinder).dx,
+          closeTo(tester.getCenter(value).dx, 1.0),
+          reason: "$header must sit exactly over its value");
+      // ...and the label itself is centred inside that cell.
+      expect(tester.widget<Text>(headerFinder).textAlign, TextAlign.center,
+          reason: "$header must be centred");
+    }
+
+    // Balanced widths: DETAILS is the widest column, the smaller columns
+    // stay compact, and the action cell holds the right-hand Edit button.
+    final detailsWidth = tester.getSize(find.text("DETAILS")).width;
+    final statusWidth = tester.getSize(find.text("STATUS")).width;
+    expect(detailsWidth, greaterThan(statusWidth * 2));
+    expect(find.text("Edit"), findsNWidgets(2));
 
     container.dispose();
     await tester.pump(const Duration(seconds: 1));

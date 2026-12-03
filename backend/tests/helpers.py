@@ -6,7 +6,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-TEST_PASSWORD = "Password123"
+TEST_PASSWORD = "Password123!"
 API = "/api/v1"
 
 #: Where the email service drops messages when no SMTP server is

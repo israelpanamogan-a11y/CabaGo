@@ -4,25 +4,25 @@ library;
 import "package:flutter/material.dart";
 import "package:google_fonts/google_fonts.dart";
 
+import "../router/page_transitions.dart";
 import "app_colors.dart";
 import "app_tokens.dart";
 
 class AppTheme {
-  /// One page transition everywhere: the Material page transition
-  /// (`MaterialRouteTransitionMixin` reading this theme). Pinned to the same
-  /// zoom builder on every platform so web, desktop, Android and iOS all
-  /// animate identically instead of following the platform.
+  /// One page transition everywhere: a quiet slide + fade rather than a zoom.
+  /// Pinned to the same builder on every platform so web, desktop, Android
+  /// and iOS all animate identically instead of following the platform.
   ///
   /// Exposed on its own so tests can check it without building the whole
   /// theme (which loads Google Fonts over the network).
   static const PageTransitionsTheme pageTransitions = PageTransitionsTheme(
     builders: <TargetPlatform, PageTransitionsBuilder>{
-      TargetPlatform.android: ZoomPageTransitionsBuilder(),
-      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
-      TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
-      TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
-      TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-      TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+      TargetPlatform.android: SlideFadePageTransitionsBuilder(),
+      TargetPlatform.iOS: SlideFadePageTransitionsBuilder(),
+      TargetPlatform.macOS: SlideFadePageTransitionsBuilder(),
+      TargetPlatform.fuchsia: SlideFadePageTransitionsBuilder(),
+      TargetPlatform.linux: SlideFadePageTransitionsBuilder(),
+      TargetPlatform.windows: SlideFadePageTransitionsBuilder(),
     },
   );
 
@@ -73,7 +73,8 @@ class AppTheme {
           side: const BorderSide(color: AppColors.line, width: 1.5),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
           shape: const StadiumBorder(),
-          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          textStyle:
+              const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -87,13 +88,17 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: _fieldBorder(AppColors.line),
         enabledBorder: _fieldBorder(AppColors.line),
         focusedBorder: _fieldBorder(AppColors.brand),
-        hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14.5),
+        hintStyle:
+            const TextStyle(color: AppColors.placeholder, fontSize: 14.5),
         labelStyle: const TextStyle(
-            color: AppColors.inkSoft, fontSize: 13.5, fontWeight: FontWeight.w600),
+            color: AppColors.inkSoft,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600),
         isDense: false,
       ),
       chipTheme: base.chipTheme.copyWith(
@@ -101,7 +106,9 @@ class AppTheme {
         side: const BorderSide(color: AppColors.line, width: 1.5),
         shape: const StadiumBorder(),
         labelStyle: const TextStyle(
-            fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppColors.inkSoft),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
       ),
       dialogTheme: const DialogThemeData(

@@ -40,14 +40,45 @@ TIER_EVENTS = ("LOCKOUT_TIER_1", "LOCKOUT_TIER_2", "LOCKOUT_TIER_3")
 
 
 def _tier_for(failures: int) -> tuple[int, int] | None:
-    """Return ``(tier_number, seconds)`` for a failure count."""
-    tier = None
-    for index, threshold in enumerate(LOCKOUT_TIER_FAILURES, start=1):
-        if failures >= threshold:
-            tier = index
-    if tier is None:
+    """Return ``(tier_number, seconds)`` when the count hits a tier step.
+
+    The lock is applied at exactly the seeded steps (3, 6, 9, ...), so the
+    ladder escalates: 3 -> 21 s, 6 -> 42 s, 9 (and every 3 after) -> 84 s.
+    Counts in between (4, 5, 7, 8, ...) do NOT re-lock - that is what makes
+    each round take a full 3 fresh failures.
+    """
+    step = LOCKOUT_TIER_FAILURES[0]  # 3
+    if failures < step or failures % step != 0:
         return None
-    return tier, LOCKOUT_TIER_SECONDS[tier - 1]
+    index = min(failures // step, len(LOCKOUT_TIER_SECONDS))
+    return index, LOCKOUT_TIER_SECONDS[index - 1]
+
+
+def attempts_allowed() -> int:
+    """Wrong passwords allowed before the next lockout tier.
+
+    The seeded ladder locks at 3 / 6 / 9 failures, so every round gives
+    the customer three fresh tries. The client never computes this number;
+    it is returned by the API with each rejection.
+    """
+    return LOCKOUT_TIER_FAILURES[0]
+
+
+def attempts_remaining(failures: int) -> int:
+    """How many more wrong passwords fit before the next lock.
+
+    Examples with the seeded three-attempt rounds::
+
+        failures=1 -> 2 remaining
+        failures=2 -> 1 remaining
+        failures=3 -> 3 remaining (the lock just expired; next tier is 6)
+        failures=4 -> 2 remaining
+    """
+    step = attempts_allowed()
+    if failures <= 0:
+        return step
+    remainder = failures % step
+    return step if remainder == 0 else step - remainder
 
 
 def get_attempt(db: Session, username: str) -> LoginAttempt | None:
@@ -61,6 +92,8 @@ def is_locked(db: Session, username: str) -> tuple[bool, int]:
         return False, 0
     remaining = (row.locked_until - utcnow()).total_seconds()
     if remaining <= 0:
+        # The lock served its time. The consecutive-failure counter is KEPT
+        # so the ladder can escalate: 3 -> 21 s, 6 -> 42 s, 9 -> 84 s.
         row.locked_until = None
         db.commit()
         return False, 0
@@ -183,4 +216,5 @@ def raise_if_locked(db: Session, username: str) -> None:
             429,
             f"Account locked. Try again in {remaining} seconds.",
             code="ACCOUNT_LOCKED",
+            errors={"retry_after_seconds": [str(remaining)]},
         )

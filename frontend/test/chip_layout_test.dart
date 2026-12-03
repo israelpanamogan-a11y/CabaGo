@@ -47,7 +47,9 @@ void main() {
         .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
         .map((c) => tester.getSize(find.byWidget(c)))
         .toList();
-    expect(sizes.length, 2, reason: "each chip has one container");
+    // Two containers per chip: the press/focus wrapper and the pill body.
+    // Both must hug the label rather than fill the row.
+    expect(sizes.length, 4, reason: "press wrapper + chip body per chip");
     for (final size in sizes) {
       expect(size.width, lessThan(200),
           reason: "a chip must hug its label, not fill the row");

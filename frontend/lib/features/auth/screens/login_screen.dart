@@ -9,6 +9,8 @@
 /// them straight in.
 library;
 
+import "dart:async";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
@@ -18,6 +20,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/motion.dart";
 import "../auth_controller.dart";
 import "../widgets/auth_widgets.dart";
 
@@ -37,16 +40,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscure = true;
   bool _stepTwo = false;
 
+  /// Live lockout countdown (§8.3): seconds left on a server lock.
+  int _lockRemaining = 0;
+  Timer? _lockTimer;
+
   /// Why the CAPTCHA could not be used (shown instead of failing silently).
   String? _captchaError;
 
   @override
   void dispose() {
+    _lockTimer?.cancel();
     _username.dispose();
     _password.dispose();
     _captcha.dispose();
     _otp.dispose();
     super.dispose();
+  }
+
+  /// Start (or restart) the visible lockout countdown. It ticks once a
+  /// second and, at 0, clears the error so the notice disappears and the
+  /// Log-in button re-enables (§8.3).
+  void _startLockout(int seconds) {
+    _lockTimer?.cancel();
+    setState(() => _lockRemaining = seconds);
+    _lockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = _lockRemaining - 1;
+      setState(() => _lockRemaining = next < 0 ? 0 : next);
+      if (next <= 0) {
+        timer.cancel();
+        _lockTimer = null;
+        ref.read(authControllerProvider.notifier).clearError();
+      }
+    });
   }
 
   Future<void> _submitPassword() async {
@@ -60,17 +89,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
     setState(() => _captchaError = null);
-    final ok = await ref.read(authControllerProvider.notifier).loginWithPassword(
-          username: _username.text.trim(),
-          password: _password.text,
-          captchaId: challenge.id,
-          captchaAnswer: _captcha.text.trim(),
-        );
+    final ok =
+        await ref.read(authControllerProvider.notifier).loginWithPassword(
+              username: _username.text.trim(),
+              password: _password.text,
+              captchaId: challenge.id,
+              captchaAnswer: _captcha.text.trim(),
+            );
     if (!mounted) return;
     if (!ok) {
       // A new CAPTCHA after every attempt.
       ref.read(captchaControllerProvider.notifier).refresh();
       _captcha.clear();
+      final lock =
+          ref.read(authControllerProvider).valueOrNull?.lockoutSeconds ?? 0;
+      if (lock > 0) _startLockout(lock);
       return;
     }
     // Admin and rider skip the emailed code, so the session already
@@ -176,7 +209,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: 14),
                       const Eyebrow(text: "Welcome back, kababayan."),
                       const SizedBox(height: 10),
-                      Text("Time to eat well again.",
+                      TextReveal("Time to eat well again.",
+                          delay: const Duration(milliseconds: 80),
+                          stagger: const Duration(milliseconds: 26),
                           style: GoogleFonts.plusJakartaSans(
                               fontSize: 34,
                               fontWeight: FontWeight.w800,
@@ -190,7 +225,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             fontSize: 14.5, color: AppColors.muted),
                       ),
                       const SizedBox(height: 28),
-                      if (error != null && error.isNotEmpty) ...[
+                      if (_lockRemaining > 0) ...[
+                        _LockoutBanner(seconds: _lockRemaining),
+                        const SizedBox(height: 16),
+                      ] else if (error != null && error.isNotEmpty) ...[
                         AuthErrorBanner(message: error),
                         const SizedBox(height: 16),
                       ],
@@ -198,101 +236,115 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         AuthErrorBanner(message: _captchaError!),
                         const SizedBox(height: 16),
                       ],
-                      if (!_stepTwo) ...[
-                        AuthField(
-                          controller: _username,
-                          label: "Username or email",
-                          hint: "you@cabago.ph",
-                          icon: Icons.alternate_email_rounded,
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? "Username or email is required."
-                              : null,
-                        ),
-                        const SizedBox(height: 14),
-                        AuthField(
-                          controller: _password,
-                          label: "Password",
-                          hint: "Your password",
-                          icon: Icons.lock_outline_rounded,
-                          obscureText: _obscure,
-                          onToggleObscure: () =>
-                              setState(() => _obscure = !_obscure),
-                          validator: (v) => (v == null || v.isEmpty)
-                              ? "Password is required."
-                              : null,
-                        ),
-                        const SizedBox(height: 14),
-                        // CAPTCHA - checked on the server (§7).
-                        Text("CAPTCHA",
-                            style: GoogleFonts.plusJakartaSans(
-                                fontSize: 13.5, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        Row(
+                      StepTransition(
+                        stepKey: _stepTwo,
+                        child: Column(
+                          key: ValueKey("login-step-$_stepTwo"),
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: _captcha,
-                                textCapitalization: TextCapitalization.characters,
-                                decoration: const InputDecoration(
-                                    hintText: "Type the code"),
-                                validator: (v) => (v == null || v.trim().isEmpty)
-                                    ? "Captcha is required."
+                            if (!_stepTwo) ...[
+                              AuthField(
+                                controller: _username,
+                                label: "Username or email",
+                                hint: "you@cabago.ph",
+                                icon: Icons.alternate_email_rounded,
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                        ? "Username or email is required."
+                                        : null,
+                              ),
+                              const SizedBox(height: 14),
+                              AuthField(
+                                controller: _password,
+                                label: "Password",
+                                hint: "Your password",
+                                icon: Icons.lock_outline_rounded,
+                                obscureText: _obscure,
+                                onToggleObscure: () =>
+                                    setState(() => _obscure = !_obscure),
+                                validator: (v) => (v == null || v.isEmpty)
+                                    ? "Password is required."
                                     : null,
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            const CaptchaImage(),
+                              const SizedBox(height: 14),
+                              // CAPTCHA - checked on the server (§7).
+                              Text("CAPTCHA",
+                                  style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _captcha,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      decoration: const InputDecoration(
+                                          hintText: "Type the code"),
+                                      validator: (v) =>
+                                          (v == null || v.trim().isEmpty)
+                                              ? "Captcha is required."
+                                              : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const CaptchaImage(),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: GestureDetector(
+                                  onTap: () => context.go("/forgot-password"),
+                                  child: const Text("Forgot your password?",
+                                      style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.brand)),
+                                ),
+                              ),
+                            ] else ...[
+                              OtpField(
+                                controller: _otp,
+                                helper: "The code expires in $expiresInMinutes "
+                                    "minute${expiresInMinutes == 1 ? "" : "s"}. "
+                                    "Check your inbox.",
+                                onCompleted: (_) => _submitOtp(),
+                              ),
+                              const SizedBox(height: 10),
+                              // "Resend code" with the server's 60 second
+                              // cooldown running.
+                              AuthResendControl(
+                                cooldownSeconds: retryAfterSeconds,
+                                onResend: () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .resendLoginCode(_username.text.trim()),
+                              ),
+                              // No SMTP server is configured, so no email will
+                              // ever arrive. The server hands the code back
+                              // instead - show it, with a one-tap fill.
+                              if (devCode != null && devCode.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                AuthDevCodePanel(
+                                  code: devCode,
+                                  email: devCodeEmail,
+                                  controller: _otp,
+                                ),
+                              ],
+                            ],
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: GestureDetector(
-                            onTap: () => context.go("/forgot-password"),
-                            child: const Text("Forgot your password?",
-                                style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.brand)),
-                          ),
-                        ),
-                      ] else ...[
-                        OtpField(
-                          controller: _otp,
-                          helper: "The code expires in $expiresInMinutes "
-                              "minute${expiresInMinutes == 1 ? "" : "s"}. "
-                              "Check your inbox.",
-                          onCompleted: (_) => _submitOtp(),
-                        ),
-                        const SizedBox(height: 10),
-                        // "Resend code" with the server's 60 second
-                        // cooldown running.
-                        AuthResendControl(
-                          cooldownSeconds: retryAfterSeconds,
-                          onResend: () => ref
-                              .read(authControllerProvider.notifier)
-                              .resendLoginCode(_username.text.trim()),
-                        ),
-                        // No SMTP server is configured, so no email will
-                        // ever arrive. The server hands the code back
-                        // instead - show it, with a one-tap fill.
-                        if (devCode != null && devCode.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          AuthDevCodePanel(
-                            code: devCode,
-                            email: devCodeEmail,
-                            controller: _otp,
-                          ),
-                        ],
-                      ],
+                      ),
                       const SizedBox(height: 24),
                       SizedBox(
                         width: double.infinity,
                         child: CabagoButton(
                           label: _stepTwo ? "Verify and sign in" : "Log in",
-                          onPressed:
-                              busy ? null : (_stepTwo ? _submitOtp : _submitPassword),
+                          onPressed: busy || _lockRemaining > 0
+                              ? null
+                              : (_stepTwo ? _submitOtp : _submitPassword),
                         ),
                       ),
                       if (!_stepTwo) ...[
@@ -363,10 +415,46 @@ class AuthErrorBanner extends StatelessWidget {
   }
 }
 
+/// Red lockout notice with the live "retry in N s" counter (§8.3).
+class _LockoutBanner extends StatelessWidget {
+  const _LockoutBanner({required this.seconds});
+
+  final int seconds;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.errorBg,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        border: Border.all(color: AppColors.errorLine),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.lock_clock_rounded,
+              size: 16, color: AppColors.errorInk),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              "Account locked. Try again in $seconds second${seconds == 1 ? "" : "s"}.",
+              style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.errorInk),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Labeled field with inline icon + focus ring (uses the global
 /// InputDecorationTheme; focus ring color comes from the theme).
 class AuthField extends StatelessWidget {
-  const AuthField({super.key,
+  const AuthField({
+    super.key,
     required this.controller,
     required this.label,
     required this.hint,
@@ -410,8 +498,7 @@ class AuthField extends StatelessWidget {
           autovalidateMode: AutovalidateMode.onUserInteraction,
           decoration: InputDecoration(
             hintText: hint,
-            prefixIcon:
-                Icon(icon, size: 17, color: AppColors.muted),
+            prefixIcon: Icon(icon, size: 17, color: AppColors.muted),
             suffixIcon: onToggleObscure == null
                 ? null
                 : IconButton(

@@ -38,6 +38,10 @@ TITLE_CASE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?: (?:[A-Z][A-Za-z0-9]*|\d+))*$"
 WORDS_ONLY_RE = re.compile(r"^[A-Za-z ]+$")
 #: Letters, digits and spaces (Barangay - "Poblacion 2" is a real barangay).
 WORDS_DIGITS_RE = re.compile(r"^[A-Za-z0-9 ]+$")
+#: Anything that is not a letter, a digit or whitespace counts as the
+#: "special character" the password policy requires. A space is therefore
+#: allowed in a password but never satisfies the special-character rule.
+PASSWORD_SPECIAL_RE = re.compile(r"[^A-Za-z0-9\s]")
 #: Barangay names carry symbols: "Bay-ang", "St. John", "Don Mariano",
 #: "Purok 3-A". Allow the punctuation that occurs in real PH place names.
 BARANGAY_RE = re.compile(r"^[A-Za-z0-9 '\-.,&/()]+$")
@@ -259,50 +263,85 @@ def validate_username(value: str | None) -> str:
     return text
 
 
-def password_strength(password: str | None) -> str:
-    """Weak / Medium / Strong (handout §4.9 - "Your call").
+def password_policy_errors(password: str | None) -> list[str]:
+    """Every unmet password rule, in plain language.
 
-    * Weak   - shorter than the seeded minimum, or missing a letter or a
-      digit. Cannot be submitted.
-    * Medium - the seeded minimum, one digit and one letter, but fewer
-      than three character classes or fewer than 10 characters.
-    * Strong - 10+ characters with at least three of: lower, upper, digit,
-      symbol.
+    One policy for registration, password reset and in-app password
+    changes. The browser mirrors these same rules for live feedback, but
+    this function is what actually decides (handout §18).
     """
     text = password or ""
+    errors: list[str] = []
+
     if len(text) < MIN_PASSWORD_LENGTH:
+        errors.append(
+            f"Password must be at least {MIN_PASSWORD_LENGTH} characters long."
+        )
+    if len(text) > MAX_PASSWORD_LENGTH:
+        errors.append(
+            f"Password must be at most {MAX_PASSWORD_LENGTH} characters."
+        )
+    if not re.search(r"[A-Z]", text):
+        errors.append("Password must include at least one uppercase letter (A-Z).")
+    if not re.search(r"[a-z]", text):
+        errors.append("Password must include at least one lowercase letter (a-z).")
+    if not re.search(r"\d", text):
+        errors.append("Password must include at least one number (0-9).")
+    if not PASSWORD_SPECIAL_RE.search(text):
+        errors.append(
+            "Password must include at least one special character "
+            "(e.g. ! @ # $ % & *)."
+        )
+    return errors
+
+
+def password_strength(password: str | None) -> str:
+    """Weak / Medium / Strong, using the same rules as the policy.
+
+    * Weak   - any required character class is missing, or the length is
+      outside the allowed range. Cannot be submitted.
+    * Medium - meets every rule but is shorter than 10 characters.
+    * Strong - meets every rule and is 10+ characters.
+    """
+    text = password or ""
+    if password_policy_errors(text):
         return "Weak"
-    classes = 0
-    if re.search(r"[a-z]", text):
-        classes += 1
-    if re.search(r"[A-Z]", text):
-        classes += 1
-    if re.search(r"\d", text):
-        classes += 1
-    if re.search(r"[^A-Za-z0-9]", text):
-        classes += 1
-    if not re.search(r"[A-Za-z]", text) or not re.search(r"\d", text):
-        return "Weak"
-    if len(text) < 10 or classes < 3:
+    if len(text) < 10:
         return "Medium"
     return "Strong"
 
 
 def validate_password(password: str | None) -> str:
+    """Enforce the shared password policy (registration and reset).
+
+    The message lists every unmet rule at once, so the customer can fix
+    the whole password in one pass instead of discovering the rules one
+    rejection at a time.
+    """
     text = password or ""
-    if len(text) < MIN_PASSWORD_LENGTH:
+    if not text:
+        _fail("password", "Password is required.")
+
+    errors = password_policy_errors(text)
+    if errors:
+        _fail("password", " ".join(errors))
+    return text
+
+
+def validate_strong_password(password: str | None) -> str:
+    """A password *change* must land on a Strong password.
+
+    Registration accepts any password that meets the shared policy (Medium
+    or Strong). A reset is the moment to raise the bar: the new password
+    must also be at least 10 characters, which is what the strength meter
+    calls "Strong".
+    """
+    text = validate_password(password)
+    if password_strength(text) != "Strong":
         _fail(
             "password",
-            f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.",
+            "Choose a stronger password: use at least 10 characters.",
         )
-    if len(text) > MAX_PASSWORD_LENGTH:
-        _fail("password", f"Password must be at most {MAX_PASSWORD_LENGTH} characters.")
-    if not re.search(r"[A-Za-z]", text):
-        _fail("password", "Password must include at least one letter.")
-    if not re.search(r"\d", text):
-        _fail("password", "Password must include at least one number.")
-    if password_strength(text) == "Weak":
-        _fail("password", "Password is too weak. Add more characters to make it stronger.")
     return text
 
 

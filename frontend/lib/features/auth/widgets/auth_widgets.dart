@@ -16,6 +16,7 @@ import "../../../core/network/api_client.dart";
 import "../../../core/network/auth_repository.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/utils/validators.dart";
 
 /// The current CAPTCHA challenge (id + image) for a form.
 class CaptchaState {
@@ -152,11 +153,12 @@ class CaptchaImage extends ConsumerWidget {
 
 /// The six-digit OTP input (register / log-in / reset).
 ///
-/// Six drawn boxes with ONE real [TextField] stretched invisibly on top of
-/// them. Typing, pasting, backspace and screen readers behave exactly like
-/// a normal field, while the customer sees six separate cells with the
-/// next empty one highlighted. Keeping a single field also keeps
-/// [controller] the single source of truth for the code.
+/// Six real, individual text cells - one digit each. There is no hidden
+/// overlay field: digits are typed straight into the cells, so nothing can
+/// ever be drawn over them. Focus moves forward as you type and back when
+/// you delete; pasting a full code spreads it across the cells. The public
+/// [controller] stays the single source of truth, so the "Use this code"
+/// shortcut and the submit buttons keep working unchanged.
 class OtpField extends StatefulWidget {
   const OtpField({
     super.key,
@@ -176,67 +178,142 @@ class OtpField extends StatefulWidget {
 class _OtpFieldState extends State<OtpField> {
   static const int _length = 6;
 
-  void _onChanged(String value) {
-    setState(() {});            // repaint the boxes as characters arrive
-    if (value.length == _length) {
-      widget.onCompleted?.call(value);
+  late final List<TextEditingController> _cells;
+  late final List<FocusNode> _nodes;
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cells = List.generate(_length, (_) => TextEditingController());
+    _nodes = List.generate(_length, (index) {
+      final node = FocusNode();
+      node.addListener(() {
+        // Select the cell on focus, so typing replaces its digit instead of
+        // appending to it.
+        if (node.hasFocus) {
+          final cell = _cells[index];
+          cell.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: cell.text.length,
+          );
+        }
+      });
+      return node;
+    });
+    _writeCellsFromController();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    for (final cell in _cells) {
+      cell.dispose();
     }
+    for (final node in _nodes) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Push the public controller's value into the cells. Returns true when
+  /// anything changed.
+  bool _writeCellsFromController() {
+    final text = widget.controller.text.replaceAll(RegExp(r"\D"), "");
+    var changed = false;
+    for (var i = 0; i < _length; i++) {
+      final char = i < text.length ? text[i] : "";
+      if (_cells[i].text != char) {
+        _cells[i].text = char;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// The controller changed from outside (e.g. "Use this code").
+  void _onControllerChanged() {
+    if (_syncing) return;
+    if (_writeCellsFromController() && mounted) {
+      final text = widget.controller.text.replaceAll(RegExp(r"\D"), "");
+      final next = text.length >= _length ? _length - 1 : text.length;
+      _nodes[next].requestFocus();
+      setState(() {});
+    }
+  }
+
+  void _onCellChanged(int index, String value) {
+    final digits = value.replaceAll(RegExp(r"\D"), "");
+
+    if (digits.isEmpty) {
+      // Backspace on this cell: clear it and step back one cell.
+      _cells[index].text = "";
+      _emit();
+      if (index > 0) _nodes[index - 1].requestFocus();
+      return;
+    }
+
+    if (digits.length > 1) {
+      // A pasted code: spread it from this cell onwards.
+      var cursor = index;
+      for (final char in digits.split("")) {
+        if (cursor >= _length) break;
+        _cells[cursor].text = char;
+        cursor++;
+      }
+      _emit();
+      _nodes[cursor < _length ? cursor : _length - 1].requestFocus();
+      return;
+    }
+
+    // A single digit: keep it here and move on.
+    _cells[index].text = digits;
+    _emit();
+    if (index < _length - 1) {
+      _nodes[index + 1].requestFocus();
+    } else {
+      _nodes[index].unfocus();
+    }
+  }
+
+  /// Mirror the cells back into the public controller and fire completion.
+  void _emit() {
+    final code = _cells.map((cell) => cell.text).join();
+    _syncing = true;
+    widget.controller.text = code;
+    widget.controller.selection =
+        TextSelection.collapsed(offset: code.length);
+    _syncing = false;
+    if (code.length == _length) widget.onCompleted?.call(code);
   }
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.controller.text;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text("6-digit code",
-            style: GoogleFonts.plusJakartaSans(
-                fontSize: 13.5, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 56,
-          child: Stack(
-            children: [
-              Row(
-                children: [
-                  for (var i = 0; i < _length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    Expanded(child: _box(i, text)),
-                  ],
-                ],
-              ),
-              // The real input: invisible, on top, covering every box.
-              Positioned.fill(
-                child: TextField(
-                  controller: widget.controller,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(_length),
-                  ],
-                  showCursor: false,
-                  style: const TextStyle(color: Colors.transparent, fontSize: 1),
-                  decoration: const InputDecoration(
-                    // Kept (invisibly) so the single field still carries a
-                    // label for tests and screen readers; the six boxes
-                    // above are what the customer actually sees.
-                    hintText: "000000",
-                    hintStyle:
-                        TextStyle(color: Colors.transparent, fontSize: 1),
-                    counterText: "",
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  onChanged: _onChanged,
-                ),
-              ),
-            ],
+        // The label sits clearly ABOVE the cells with its own space, so it
+        // is never covered by the boxes.
+        Text(
+          "6-digit code",
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
           ),
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (var i = 0; i < _length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: _cell(i)),
+            ],
+          ],
+        ),
         if (widget.helper != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(widget.helper!,
               style: GoogleFonts.plusJakartaSans(
                   fontSize: 12, color: AppColors.muted)),
@@ -245,29 +322,27 @@ class _OtpFieldState extends State<OtpField> {
     );
   }
 
-  /// One cell. The next empty cell is highlighted, so the customer can see
-  /// where the next digit goes without a visible caret.
-  Widget _box(int index, String text) {
-    final filled = index < text.length;
-    final active = index == text.length || (text.length == _length && index == _length - 1);
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: active ? AppColors.brand : AppColors.line,
-          width: active ? 1.6 : 1,
-        ),
+  /// One visible digit cell. It uses the app's normal input decoration, so
+  /// the focused cell carries the brand focus ring and nothing overlays it.
+  Widget _cell(int index) {
+    return TextField(
+      key: ValueKey("otp-cell-$index"),
+      controller: _cells[index],
+      focusNode: _nodes[index],
+      textAlign: TextAlign.center,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      showCursor: false,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+        color: AppColors.ink,
       ),
-      child: Text(
-        filled ? text[index] : "",
-        style: GoogleFonts.plusJakartaSans(
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
-          color: AppColors.ink,
-        ),
+      decoration: const InputDecoration(
+        counterText: "",
+        contentPadding: EdgeInsets.symmetric(vertical: 14, horizontal: 4),
       ),
+      onChanged: (value) => _onCellChanged(index, value),
     );
   }
 }
@@ -405,6 +480,128 @@ class _AuthResendControlState extends State<AuthResendControl> {
                   color: _busy ? AppColors.muted : AppColors.brand),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Live password-policy checklist shared by registration and password
+/// reset. Every rule is evaluated as the customer types, and the small
+/// strength bar keeps the existing Weak / Medium / Strong feedback.
+class PasswordRequirements extends StatefulWidget {
+  const PasswordRequirements({
+    super.key,
+    required this.controller,
+    this.showStrength = true,
+  });
+
+  final TextEditingController controller;
+  final bool showStrength;
+
+  @override
+  State<PasswordRequirements> createState() => _PasswordRequirementsState();
+}
+
+class _PasswordRequirementsState extends State<PasswordRequirements> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_refresh);
+  }
+
+  @override
+  void didUpdateWidget(covariant PasswordRequirements oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = widget.controller.text;
+    final rules = Validators.passwordRules(value);
+    final strength = Validators.passwordStrength(value);
+    final color = strength == "Strong"
+        ? AppColors.successInk
+        : strength == "Medium"
+            ? AppColors.statusPreparing
+            : AppColors.muted;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final rule in rules)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  rule.met
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 14,
+                  color: rule.met ? AppColors.successInk : AppColors.muted,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    rule.label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      fontWeight:
+                          rule.met ? FontWeight.w600 : FontWeight.w500,
+                      color:
+                          rule.met ? AppColors.inkSoft : AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (widget.showStrength) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: strength == "Strong"
+                        ? 1
+                        : strength == "Medium"
+                            ? 0.6
+                            : 0.25,
+                    minHeight: 5,
+                    backgroundColor: AppColors.line,
+                    color: color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                strength,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: color),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

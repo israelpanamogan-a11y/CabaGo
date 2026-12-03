@@ -17,7 +17,6 @@ Formulas (handout §2.2 "Mine" column):
     lockout tier 2 (6 fails)      30 + (2 x D1)           = 42 s
     lockout tier 3 (9 fails)      60 + (4 x D1)           = 84 s
     OTP expiry (minutes)         3 + (D2 mod 3)           = 4 min
-                                  -> 1 min in this build
     idle session timeout (min)   5 + (D1 mod 5)          = 6 min
     IP block threshold           8 + D2                   = 12
     auth question A             Q[(D2 mod 8) + 1]         = Q5
@@ -68,13 +67,9 @@ LOCKOUT_TIER_SECONDS = (
 #: How long a code stays usable.
 #:
 #: The handout formula (handout §2.2) is 3 + (D2 mod 3) = 4 minutes for
-#: student 241-00864. This project runs the demo with a 1 minute window
-#: instead, so the two-step log-in can be shown quickly and the
-#: "it expired - resend it" path is one tap away rather than four
-#: minutes of waiting. The formula is kept alongside so the deviation is
-#: visible instead of hidden.
+#: student 241-00864, and this build follows the seed exactly.
 OTP_EXPIRY_MINUTES_FORMULA = 3 + (_d2() % 3)              # 4 (handout)
-OTP_EXPIRY_MINUTES = 1                                     # demo value
+OTP_EXPIRY_MINUTES = OTP_EXPIRY_MINUTES_FORMULA           # 4 (matches the seed)
 OTP_MAX_ATTEMPTS = 3
 #: How long the "Resend code" link stays disabled after a code is sent.
 #: Same length as the expiry, so the moment a code dies the customer can
@@ -97,6 +92,17 @@ OTP_REQUIRED_ROLES = ("customer", "restaurant")
 IDLE_TIMEOUT_MINUTES = 5 + (_d1() % 5)                  # 6
 IDLE_WARNING_MINUTES = IDLE_TIMEOUT_MINUTES - 1         # 5
 ACCESS_TOKEN_MINUTES = 15
+
+# Demo override: for the live demo the idle timeout is shortened to a few
+# seconds so "signed out because you were idle" can be shown instantly
+# instead of after six minutes. The warning fires half-way through. Set
+# either value to None to fall back to the seeded minutes above.
+IDLE_TIMEOUT_SECONDS: int | None = 10
+IDLE_WARNING_SECONDS: int | None = 5
+
+#: Master switch for the idle auto-logout. Set to False to remove it
+#: completely - the client then never warns and never signs anyone out.
+IDLE_LOGOUT_ENABLED = False
 
 # --- IP blocking (handout §12, protection 5) ------------------------
 IP_BLOCK_THRESHOLD = 8 + _d2()                          # 12
@@ -152,7 +158,7 @@ def seed_table() -> list[tuple[str, str, str]]:
         ),
         (
             "OTP expiry (minutes)",
-            "3 + (D2 mod 3) = 4, shortened to 1 for the demo",
+            "3 + (D2 mod 3)",
             str(OTP_EXPIRY_MINUTES),
         ),
         (

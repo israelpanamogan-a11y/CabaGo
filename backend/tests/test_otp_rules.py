@@ -26,7 +26,7 @@ def _step_one(client, email: str = "customer@test.ph") -> dict:
         LOGIN,
         json={
             "username": email,
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -134,7 +134,7 @@ def test_the_email_has_both_versions_and_the_exact_expiry():
 # ---------------------------------------------------------------------
 # Which roles need the emailed code (handout §8)
 # ---------------------------------------------------------------------
-def _login_body(client, email: str, password: str = "Password123") -> dict:
+def _login_body(client, email: str, password: str = "Password123!") -> dict:
     """Password + CAPTCHA only; whatever the role's flow does next."""
     captcha_id, code = captcha()
     response = client.post(

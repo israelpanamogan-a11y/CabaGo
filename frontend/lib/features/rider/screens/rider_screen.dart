@@ -13,6 +13,7 @@ import "../../../core/network/api_client.dart";
 import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/live_poller.dart";
 import "../../../core/utils/order_status.dart";
@@ -58,6 +59,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
   /// Pickup ids revealed by the very first load — they never alert.
   final Set<int> _seenPickups = {};
 
+  final _scroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -65,10 +68,24 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
     _poller.start();
   }
 
+  /// Section switch: fade the new panel in and glide back to the top.
+  void _setTab(String key) {
+    if (_tab == key) return;
+    setState(() => _tab = key);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: MotionPrefs.gate(context) ? Duration.zero : Motion.base,
+        curve: Motion.smooth,
+      );
+    }
+  }
+
   @override
   void dispose() {
     _poller.stop();
     _searchCtl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -172,8 +189,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
       await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text("Vehicle details updated.",
-            style: TextStyle(fontSize: 13)),
+        content:
+            Text("Vehicle details updated.", style: TextStyle(fontSize: 13)),
         backgroundColor: AppColors.successInk,
         behavior: SnackBarBehavior.floating,
       ));
@@ -211,7 +228,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
     }
     try {
       final pool = await ApiClient.instance.get(ApiEndpoints.riderAvailable);
-      final claimed = await ApiClient.instance.get(ApiEndpoints.ridersDeliveries);
+      final claimed =
+          await ApiClient.instance.get(ApiEndpoints.ridersDeliveries);
       if (!mounted) return;
       final freshPool = [
         for (final e in pool["items"] as List? ?? const [])
@@ -286,8 +304,8 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
 
   Future<void> _updateDelivery(int deliveryId, String status) async {
     try {
-      await ApiClient.instance
-          .patch(ApiEndpoints.riderDelivery(deliveryId), body: {"status": status});
+      await ApiClient.instance.patch(ApiEndpoints.riderDelivery(deliveryId),
+          body: {"status": status});
       await _reload();
     } catch (e) {
       _toast(e);
@@ -337,20 +355,20 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                       error: _error!, onRetry: () => _reload()),
                                 )
                               : SingleChildScrollView(
+                                  controller: _scroll,
                                   padding:
                                       const EdgeInsets.fromLTRB(28, 24, 28, 44),
                                   child: Center(
                                     child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                          maxWidth: 980),
+                                      constraints:
+                                          const BoxConstraints(maxWidth: 980),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          PortalEyebrow(
-                                              _tab == "vehicle"
-                                                  ? "Vehicle"
-                                                  : "Hey $firstName, moped's warm."),
+                                          PortalEyebrow(_tab == "vehicle"
+                                              ? "Vehicle"
+                                              : "Hey $firstName, moped's warm."),
                                           const SizedBox(height: 8),
                                           Row(
                                             crossAxisAlignment:
@@ -410,11 +428,13 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                                 const SizedBox(width: 14),
                                                 Expanded(
                                                   child: PortalStatCard(
-                                                    icon: Icons.payments_rounded,
+                                                    icon:
+                                                        Icons.payments_rounded,
                                                     value: pesoCompact(
                                                         _stats?.earnings ?? 0),
                                                     label: "Earnings",
-                                                    sub: "From delivered orders",
+                                                    sub:
+                                                        "From delivered orders",
                                                   ),
                                                 ),
                                                 const SizedBox(width: 14),
@@ -449,20 +469,28 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
                                             // ---- tabs ----------------------
                                             PortalTabPills(
                                               current: _tab,
-                                              onSelect: (key) =>
-                                                  setState(() => _tab = key),
+                                              onSelect: _setTab,
                                               tabs: [
-                                                ("available", "Available pickups",
-                                                    _available.length),
-                                                ("mine", "My deliveries",
-                                                    _deliveries.length),
-                                                ("history", "History",
-                                                    _history.length),
+                                                (
+                                                  "available",
+                                                  "Available pickups",
+                                                  _available.length
+                                                ),
+                                                (
+                                                  "mine",
+                                                  "My deliveries",
+                                                  _deliveries.length
+                                                ),
+                                                (
+                                                  "history",
+                                                  "History",
+                                                  _history.length
+                                                ),
                                               ],
                                             ),
                                             const SizedBox(height: 18),
                                           ],
-                                          TabZoomFade(
+                                          TabSlideFade(
                                             tabKey: _tab,
                                             child: Column(
                                               children: [
@@ -554,7 +582,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
           icon: Icons.two_wheeler_rounded,
         ),
       ],
-      onSelect: (key) => setState(() => _tab = key),
+      onSelect: _setTab,
       bottom: _onlineCard(),
     );
   }
@@ -781,8 +809,7 @@ class _RiderScreenState extends ConsumerState<RiderScreen> {
       actionColor:
           status == "picked_up" ? AppColors.successInk : AppColors.brand,
       enabled: true,
-      onAction: () => _updateDelivery(
-          order.deliveryId ?? 0,
+      onAction: () => _updateDelivery(order.deliveryId ?? 0,
           status == "picked_up" ? "delivered" : "picked_up"),
     );
   }
@@ -831,16 +858,15 @@ class _HistoryRow extends StatelessWidget {
                   entry.deliveredAt == null
                       ? "Delivered"
                       : "Delivered ${entry.deliveredAt!}",
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.muted),
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 10),
           Text(peso(entry.total),
-              style: const TextStyle(
-                  fontSize: 13.5, fontWeight: FontWeight.w800)),
+              style:
+                  const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -866,8 +892,8 @@ class _VehicleCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
-              style: const TextStyle(
-                  fontSize: 13.5, fontWeight: FontWeight.w800)),
+              style:
+                  const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
           const SizedBox(height: 3),
           Text(
             value == null || value.trim().isEmpty ? "Not added yet" : value,
@@ -929,8 +955,8 @@ class _VehicleSheetState extends State<_VehicleSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text("Vehicle details",
-                style: const TextStyle(
-                    fontSize: 17, fontWeight: FontWeight.w800)),
+                style:
+                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             const Text(
               "The kitchen and the admin see these on the pickup board.",
@@ -1000,9 +1026,8 @@ class _SheetField extends StatelessWidget {
         TextFormField(
           controller: controller,
           decoration: InputDecoration(hintText: hint),
-          validator: (v) => (v == null || v.trim().isEmpty)
-              ? "$label is required."
-              : null,
+          validator: (v) =>
+              (v == null || v.trim().isEmpty) ? "$label is required." : null,
         ),
       ],
     );
@@ -1133,9 +1158,7 @@ class _RiderOrderCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 StatusPill(
-                    label: status.label,
-                    color: status.pillColor,
-                    small: true),
+                    label: status.label, color: status.pillColor, small: true),
                 const SizedBox(width: 12),
                 Text(pesoCompact(order.total),
                     style: const TextStyle(

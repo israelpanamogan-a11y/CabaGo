@@ -17,6 +17,14 @@ from sqlalchemy.orm import Session
 
 from ..core.exceptions import ApiError
 from ..core.security import REFRESH, decode_token
+from ..core.seed_values import (
+    IDLE_LOGOUT_ENABLED,
+    IDLE_TIMEOUT_MINUTES,
+    IDLE_TIMEOUT_SECONDS,
+    IDLE_WARNING_MINUTES,
+    IDLE_WARNING_SECONDS,
+    OTP_EXPIRY_MINUTES,
+)
 from ..db.models import User
 from ..db.session import get_db
 from ..dependencies import get_current_user
@@ -75,6 +83,26 @@ def captcha(request: Request):
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/session-policy")
+def session_policy():
+    """The seeded timers the client needs for its own countdowns.
+
+    The idle timeout (with its one-minute warning, §8.4) and the OTP
+    expiry (§6.2) come from the same seed file as the server's limits, so
+    the Flutter client can never drift from the documented numbers.
+    """
+    enabled = IDLE_LOGOUT_ENABLED
+    return {
+        # When the switch is off the client is told "0", which it reads as
+        # "no idle timeout".
+        "idle_timeout_minutes": IDLE_TIMEOUT_MINUTES if enabled else 0,
+        "idle_warning_minutes": IDLE_WARNING_MINUTES if enabled else 0,
+        "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS if enabled else 0,
+        "idle_warning_seconds": IDLE_WARNING_SECONDS if enabled else 0,
+        "otp_expiry_minutes": OTP_EXPIRY_MINUTES,
+    }
 
 
 @router.post("/register", status_code=201)

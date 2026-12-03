@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -29,6 +30,11 @@ logger = logging.getLogger("cabago.email")
 
 SYSTEM_NAME = "CabaGo"
 OUTBOX = Path(__file__).resolve().parents[2] / "outbox"
+
+#: SMTP retries. A dropped connection ("Connection unexpectedly closed")
+#: must not silently lose an OTP to the outbox - try a few times first.
+SMTP_MAX_ATTEMPTS = 3
+SMTP_RETRY_SECONDS = 1.0
 
 #: The exact sentence the handout requires in every code email.
 IGNORE_LINE = (
@@ -98,22 +104,37 @@ def send(
         # multipart/alternative: text first, HTML second - the client picks.
         message.add_alternative(html_body, subtype="html")
 
-    try:
-        with smtplib.SMTP(config["host"], int(config["port"]), timeout=15) as smtp:
-            smtp.ehlo()
-            try:
-                smtp.starttls()
+    # SMTP can drop a connection ("Connection unexpectedly closed") when
+    # the provider is briefly busy or throttling. Retry a couple of times
+    # so a transient hiccup does not silently lose the code to the outbox.
+    last_error: Exception | None = None
+    for attempt in range(1, SMTP_MAX_ATTEMPTS + 1):
+        try:
+            with smtplib.SMTP(config["host"], int(config["port"]), timeout=15) as smtp:
                 smtp.ehlo()
-            except smtplib.SMTPException:
-                pass  # already TLS (port 465 style)
-            smtp.login(config["user"], config["password"])
-            smtp.send_message(message)
-        logger.info("email sent to=%s subject=%s", to_address, subject)
-        return True
-    except Exception as exc:  # pragma: no cover - network failure
-        logger.warning("email failed to=%s subject=%s: %s", to_address, subject, exc)
-        _write_to_outbox(to_address, subject, body)
-        return False
+                try:
+                    smtp.starttls()
+                    smtp.ehlo()
+                except smtplib.SMTPException:
+                    pass  # already TLS (port 465 style)
+                smtp.login(config["user"], config["password"])
+                smtp.send_message(message)
+            logger.info("email sent to=%s subject=%s", to_address, subject)
+            return True
+        except Exception as exc:  # pragma: no cover - network failure
+            last_error = exc
+            logger.warning(
+                "email attempt %d/%d failed to=%s subject=%s: %s",
+                attempt, SMTP_MAX_ATTEMPTS, to_address, subject, exc,
+            )
+            if attempt < SMTP_MAX_ATTEMPTS:
+                time.sleep(SMTP_RETRY_SECONDS * attempt)
+
+    logger.warning(
+        "email failed to=%s subject=%s: %s", to_address, subject, last_error
+    )
+    _write_to_outbox(to_address, subject, body)
+    return False
 
 
 def _write_to_outbox(to_address: str, subject: str, body: str) -> None:

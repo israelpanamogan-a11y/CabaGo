@@ -17,6 +17,7 @@ import "../../../core/theme/app_colors.dart";
 import "../../../core/utils/validators.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/motion.dart";
 import "../auth_controller.dart";
 import "../widgets/auth_widgets.dart";
 import "login_screen.dart";
@@ -57,7 +58,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       if (!mounted) return;
       setState(() {
         _questions = questions;
-        _questionNumber = questions.isEmpty ? null : questions.first["number"] as int;
+        _questionNumber =
+            questions.isEmpty ? null : questions.first["number"] as int;
       });
     } catch (_) {
       // The screen still works - the dropdown stays empty.
@@ -81,15 +83,14 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     if (!_formKey.currentState!.validate()) return;
     final challenge = ref.read(captchaControllerProvider);
     if (challenge == null) return;
-    final ok =
-        await ref.read(authControllerProvider.notifier).forgotPassword(
-              username: _username.text.trim(),
-              questionNumber: _questionNumber ?? 1,
-              answer: _answer.text.trim(),
-              confirmAnswer: _confirmAnswer.text.trim(),
-              captchaId: challenge.id,
-              captchaAnswer: _captcha.text.trim(),
-            );
+    final ok = await ref.read(authControllerProvider.notifier).forgotPassword(
+          username: _username.text.trim(),
+          questionNumber: _questionNumber ?? 1,
+          answer: _answer.text.trim(),
+          confirmAnswer: _confirmAnswer.text.trim(),
+          captchaId: challenge.id,
+          captchaAnswer: _captcha.text.trim(),
+        );
     if (!mounted) return;
     if (ok) {
       setState(() => _stepTwo = true);
@@ -162,12 +163,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                     ),
                     const SizedBox(height: 16),
                     Eyebrow(
-                        text: _stepTwo
-                            ? "One more step"
-                            : "PASSWORD RECOVERY"),
+                        text: _stepTwo ? "One more step" : "PASSWORD RECOVERY"),
                     const SizedBox(height: 10),
-                    Text(
+                    TextReveal(
                       _stepTwo ? "Set a new password" : "Let's get you back in",
+                      delay: const Duration(milliseconds: 80),
+                      stagger: const Duration(milliseconds: 26),
                       style: GoogleFonts.plusJakartaSans(
                           fontSize: 30,
                           fontWeight: FontWeight.w800,
@@ -215,8 +216,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                                   style: const TextStyle(fontSize: 13)),
                             ),
                         ],
-                        onChanged: (v) =>
-                            setState(() => _questionNumber = v),
+                        onChanged: (v) => setState(() => _questionNumber = v),
                       ),
                       const SizedBox(height: 14),
                       AuthField(
@@ -296,14 +296,17 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         obscureText: _obscure,
                         onToggleObscure: () =>
                             setState(() => _obscure = !_obscure),
-                        validator: (v) =>
-                            Validators.password(v) ??
-                            (Validators.passwordStrength(v) == "Weak"
-                                ? "Password is too weak."
-                                : null),
+                        validator: Validators.strongPassword,
                       ),
                       const SizedBox(height: 6),
-                      _StrengthMeter(controller: _password),
+                      PasswordRequirements(controller: _password),
+                      const SizedBox(height: 6),
+                      Text(
+                        "Your new password must rate Strong: at least 10 "
+                        "characters with every rule above ticked.",
+                        style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12, color: AppColors.muted),
+                      ),
                       const SizedBox(height: 14),
                       AuthField(
                         controller: _confirmPassword,
@@ -311,9 +314,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         hint: "Type it again",
                         icon: Icons.check_circle_outline_rounded,
                         validator: (v) =>
-                            (v == null || v != _password.text)
-                                ? "Passwords do not match."
-                                : null,
+                            Validators.confirmPassword(v, _password.text),
                       ),
                     ],
                     const SizedBox(height: 24),
@@ -337,61 +338,5 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   }
 }
 
-/// Weak / Medium / Strong meter (handout §4.9).
-class _StrengthMeter extends StatefulWidget {
-  const _StrengthMeter({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  State<_StrengthMeter> createState() => _StrengthMeterState();
-}
-
-class _StrengthMeterState extends State<_StrengthMeter> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_refresh);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_refresh);
-    super.dispose();
-  }
-
-  void _refresh() => setState(() {});
-
-  @override
-  Widget build(BuildContext context) {
-    final label = Validators.passwordStrength(widget.controller.text);
-    final color = label == "Strong"
-        ? AppColors.successInk
-        : label == "Medium"
-            ? AppColors.statusPreparing
-            : AppColors.muted;
-    return Row(
-      children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: label == "Strong"
-                  ? 1
-                  : label == "Medium"
-                      ? 0.6
-                      : 0.25,
-              minHeight: 5,
-              backgroundColor: AppColors.line,
-              color: color,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(label,
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-      ],
-    );
-  }
-}
+/// The Weak / Medium / Strong meter and the live rule checklist are shared
+/// with registration through [PasswordRequirements].

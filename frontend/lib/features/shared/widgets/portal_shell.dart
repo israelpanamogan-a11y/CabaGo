@@ -11,6 +11,8 @@ import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
+import "motion.dart";
 
 /// One entry in a [PortalSidebar].
 class PortalNavItem {
@@ -69,6 +71,7 @@ class PortalSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selected = items.indexWhere((item) => item.key == current);
     return Container(
       width: width,
       color: AppColors.dark,
@@ -105,11 +108,22 @@ class PortalSidebar extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          for (final item in items)
-            _PortalNavTile(
-              item: item,
-              selected: item.key == current,
-              onTap: () => onSelect(item.key),
+          if (items.isNotEmpty)
+            SlidingNavHighlight(
+              itemCount: items.length,
+              currentIndex: selected < 0 ? 0 : selected,
+              itemExtent: 43,
+              highlightHeight: 39,
+              color: Colors.white.withValues(alpha: .09),
+              border: BorderSide(color: AppColors.brand, width: 1.4),
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return _PortalNavTile(
+                  item: item,
+                  selected: item.key == current,
+                  onTap: () => onSelect(item.key),
+                );
+              },
             ),
           const Spacer(),
           if (bottom != null) ...[
@@ -140,13 +154,18 @@ class _PortalBrand extends StatelessWidget {
         Container(
           width: 34,
           height: 34,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: AppColors.brand,
+            color: Colors.white,
             borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.black.withValues(alpha: .08)),
           ),
-          alignment: Alignment.center,
-          child: const Icon(Icons.restaurant_rounded,
-              size: 19, color: Colors.white),
+          child: Image.asset(
+            "assets/images/cabago_logo.png",
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            excludeFromSemantics: true,
+          ),
         ),
         const SizedBox(width: 10),
         const Text(
@@ -176,6 +195,8 @@ class _PortalNavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final duration =
+        MotionPrefs.gate(context) ? Duration.zero : Motion.navSlide;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
@@ -183,52 +204,58 @@ class _PortalNavTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.field),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              color: selected
-                  ? Colors.white.withValues(alpha: .09)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadius.field),
-              border: selected
-                  ? Border.all(color: AppColors.brand, width: 1.4)
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Icon(item.icon,
-                    size: 17,
-                    color: selected ? AppColors.brand : AppColors.darkText),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight:
-                            selected ? FontWeight.w800 : FontWeight.w600,
-                        color:
-                            selected ? Colors.white : AppColors.darkText),
-                  ),
-                ),
-                if (item.badge != null)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand,
-                      borderRadius: BorderRadius.circular(20),
+          child: TweenAnimationBuilder<double>(
+            // The shared panel behind the rows slides between sections; the
+            // row only animates its icon/label colour, weight and tiny lift.
+            tween:
+                Tween<double>(begin: selected ? 1 : 0, end: selected ? 1 : 0),
+            duration: duration,
+            curve: Motion.smooth,
+            builder: (context, t, _) {
+              final iconColor =
+                  Color.lerp(AppColors.darkText, AppColors.brand, t)!;
+              final labelColor =
+                  Color.lerp(AppColors.darkText, Colors.white, t)!;
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                child: Row(
+                  children: [
+                    Transform.scale(
+                      scale: 1 + .06 * t,
+                      child: Icon(item.icon, size: 17, color: iconColor),
                     ),
-                    child: Text(item.badge!,
-                        style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white)),
-                  ),
-              ],
-            ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.lerp(
+                                FontWeight.w600, FontWeight.w800, t),
+                            color: labelColor),
+                      ),
+                    ),
+                    if (item.badge != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.brand,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(item.badge!,
+                            style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white)),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -388,29 +415,42 @@ class PortalTopBar extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
+                  constraints: const BoxConstraints(maxWidth: 560),
                   child: Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    height: 52,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     decoration: BoxDecoration(
-                      color: AppColors.cream,
+                      // Reference pill: soft cream fill, fully rounded, no
+                      // border, magnifier on the left, generous padding.
+                      color: AppColors.creamDeep,
                       borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(color: AppColors.line),
                     ),
                     child: Row(
                       children: [
                         const Icon(Icons.search_rounded,
-                            size: 17, color: AppColors.muted),
-                        const SizedBox(width: 10),
+                            size: 20, color: AppColors.muted),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: TextField(
                             controller: searchController,
                             textInputAction: TextInputAction.search,
                             onSubmitted: (v) => onSearch(v.trim()),
-                            style: const TextStyle(fontSize: 13),
+                            style: const TextStyle(fontSize: 15),
                             decoration: InputDecoration(
                               hintText: searchHint,
+                              hintStyle: const TextStyle(
+                                  fontSize: 15, color: AppColors.placeholder),
+                              // The theme gives inputs a rounded outline and
+                              // its enabled/focused states override a plain
+                              // "border"; clear every state so only the pill
+                              // shows.
                               border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              // Do not paint the theme's white input fill -
+                              // the pill behind already provides the surface.
+                              filled: false,
                               isDense: true,
                             ),
                           ),
@@ -455,8 +495,7 @@ class PortalTopBar extends StatelessWidget {
                         PopupMenuItem(
                             value: "logout",
                             child: Text("Sign out",
-                                style:
-                                    TextStyle(fontWeight: FontWeight.w700))),
+                                style: TextStyle(fontWeight: FontWeight.w700))),
                       ],
                       child: _identity(
                         name: identityName!,
@@ -575,16 +614,16 @@ class PortalStatCard extends StatelessWidget {
           Text(label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w700)),
+              style:
+                  const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
           if (sub != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(sub!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 11.5, color: AppColors.muted)),
+                  style:
+                      const TextStyle(fontSize: 11.5, color: AppColors.muted)),
             ),
           if (action != null)
             Padding(
@@ -620,28 +659,37 @@ class PortalTabPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final duration =
+        MotionPrefs.gate(context) ? Duration.zero : Motion.navSlide;
     return Wrap(
       spacing: 10,
       runSpacing: 10,
       children: [
         for (final (key, label, count) in tabs)
-          GestureDetector(
+          PressScale(
             onTap: () => onSelect(key),
-            child: Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+            selected: key == current,
+            child: AnimatedContainer(
+              duration: duration,
+              curve: Motion.smooth,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
               decoration: BoxDecoration(
                 color: key == current ? AppColors.brand : Colors.white,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
                 border: Border.all(
-                    color: key == current ? AppColors.brand : AppColors.line),
+                  color: key == current ? AppColors.brand : AppColors.line,
+                ),
               ),
-              child: Text(
-                count == null || count == 0 ? label : "$label · $count",
+              child: AnimatedDefaultTextStyle(
+                duration: duration,
+                curve: Motion.smooth,
                 style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: key == current ? Colors.white : AppColors.inkSoft),
+                child: Text(
+                  count == null || count == 0 ? label : "$label · $count",
+                ),
               ),
             ),
           ),

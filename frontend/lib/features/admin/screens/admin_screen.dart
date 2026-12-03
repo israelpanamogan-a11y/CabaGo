@@ -15,6 +15,7 @@ import "../../../core/network/api_client.dart";
 import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
 import "../../../core/utils/formatters.dart";
 import "package:intl/intl.dart";
 import "../../../core/utils/live_poller.dart";
@@ -22,6 +23,7 @@ import "../../../core/utils/order_status.dart";
 import "../../../features/auth/auth_controller.dart";
 import "../../shared/widgets/cabago_button.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/motion.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -33,32 +35,41 @@ class AdminScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminScreenState extends ConsumerState<AdminScreen> {
-  /// Users table column widths - shared by the header and every row so the
-  /// EMAIL and ROLE columns line up exactly (a fixed ROLE/MORE width in the
-  /// rows but a flex in the header used to shift them apart).
-  ///
-  /// USER is a fixed width too: the mock puts the USER label directly over
-  /// the names, which only works if the column is sized to the avatar +
-  /// name block instead of stretching across the leftover space.
-  static const double _userColWidth = 260;
-  static const double _userRoleColWidth = 120;
-  static const double _userStatusColWidth = 105;
-  static const double _userLastActiveColWidth = 125;
-  static const double _userActionColWidth = 105;
+  /// Users table column flex - shared by the header and every row so the
+  /// columns line up exactly. The mock spreads USER / ROLE / STATUS /
+  /// LAST ACTIVE across the full width with the row action pinned right,
+  /// which is what these flex weights produce.
+  static const int _userFlex = 5;
+  static const int _userRoleFlex = 3;
+  static const int _userStatusFlex = 3;
+  static const int _userLastActiveFlex = 3;
+  static const int _userActionFlex = 2;
 
-  // Promo codes table column widths.
-  static const double _promoCodeColWidth = 150;
-  static const double _promoStatusColWidth = 105;
-  static const double _promoUsedColWidth = 115;
-  static const double _promoExpiresColWidth = 110;
-  static const double _promoActionColWidth = 95;
+  // Promo codes table column flexes. The ratios come straight from the
+  // mock: CODE / DETAILS / STATUS / USED / EXPIRES / action, with the
+  // details column the widest and the action cell holding the right-hand
+  // Edit button. Centred headers + centred cells keep every label exactly
+  // over its value.
+  static const int _promoCodeFlex = 38;
+  static const int _promoDetailsFlex = 78;
+  static const int _promoStatusFlex = 31;
+  static const int _promoUsedFlex = 27;
+  static const int _promoExpiresFlex = 28;
+  static const int _promoActionFlex = 48;
 
-  // Town setup table column widths.
-  static const double _townStatusColWidth = 110;
-  static const double _townActionColWidth = 95;
+  // Town setup table column flexes. The mock spreads the four columns in
+  // equal quarters, so every label and value lines up at 1/8, 3/8, 5/8, 7/8
+  // of the card.
+  static const int _townBarangayFlex = 25;
+  static const int _townFeeFlex = 25;
+  static const int _townStatusFlex = 25;
+  static const int _townActionFlex = 25;
 
-  // Audit log table column widths.
-  static const double _auditWhenColWidth = 110;
+  // Audit log table column flexes: WHEN is the narrowest, ACTION the widest.
+  static const int _auditWhenFlex = 20;
+  static const int _auditActorFlex = 26;
+  static const int _auditActionFlex = 29;
+  static const int _auditTargetFlex = 25;
 
   String _tab = "dashboard";
   AdminStats? _stats;
@@ -66,6 +77,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   List<Map<String, dynamic>> _riders = [];
   String? _filter; // null = all, "open", "delivered" (client-side)
   bool _loading = true;
+  //: False until the first load finishes. The full-screen skeleton shows
+  //: only then - later tab switches keep the shell (and its TabSlideFade
+  //: transition) alive instead of tearing it down, which is why the
+  //: admin previously had no tab transition.
+  bool _booted = false;
   int _selectedRider = 0;
   String _riderQuery = "";
   String _orderQuery = "";
@@ -154,9 +170,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         final data = await ApiClient.instance.get(ApiEndpoints.adminStats);
         _stats = AdminStats.fromMap((data as Map).cast<String, dynamic>());
         // Open orders list + sidebar badge share this fetch.
-        final orders = await ApiClient.instance.get(
-            ApiEndpoints.adminOrders,
-            query: {"page": 1, "per_page": 50});
+        final orders = await ApiClient.instance
+            .get(ApiEndpoints.adminOrders, query: {"page": 1, "per_page": 50});
         _orders = [
           for (final e in (orders["items"] ?? const []) as List)
             OrderModel.fromMap((e as Map).cast<String, dynamic>()),
@@ -167,11 +182,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       } else if (tab == "orders") {
         // Always fetch the latest 50; Open/Delivered filter client-side
         // so the pill counts stay correct (mock: All / Open / Delivered).
-        final data = await ApiClient.instance.get(ApiEndpoints.adminOrders,
-            query: {
-              "page": 1,
-              "per_page": 50,
-            });
+        final data =
+            await ApiClient.instance.get(ApiEndpoints.adminOrders, query: {
+          "page": 1,
+          "per_page": 50,
+        });
         _orders = [
           for (final e in (data["items"] ?? const []) as List)
             OrderModel.fromMap((e as Map).cast<String, dynamic>()),
@@ -204,21 +219,21 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         _users = List<Map<String, dynamic>>.from(
             (data["items"] ?? const []) as List);
       } else if (tab == "restaurants") {
-        final data = await ApiClient.instance.get(
-            ApiEndpoints.adminRestaurants,
+        final data = await ApiClient.instance.get(ApiEndpoints.adminRestaurants,
             query: {"page": 1, "per_page": 50});
         _restaurants = List<Map<String, dynamic>>.from(
             (data["items"] ?? const []) as List);
         // Users map resolves owner names for the Ownership column.
         if (_users.isEmpty) {
-          final users = await ApiClient.instance.get(
-              ApiEndpoints.adminUsers, query: {"page": 1, "per_page": 50});
+          final users = await ApiClient.instance
+              .get(ApiEndpoints.adminUsers, query: {"page": 1, "per_page": 50});
           _users = List<Map<String, dynamic>>.from(
               (users["items"] ?? const []) as List);
         }
         if (_categories.isEmpty) {
           try {
-            final cats = await ApiClient.instance.get(ApiEndpoints.adminCategories);
+            final cats =
+                await ApiClient.instance.get(ApiEndpoints.adminCategories);
             _categories = List<Map<String, dynamic>>.from(
                 (cats["items"] ?? const []) as List);
           } catch (_) {
@@ -233,7 +248,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         final data = await ApiClient.instance.get(ApiEndpoints.adminBarangays);
         _barangays = List<Map<String, dynamic>>.from(
             (data["items"] ?? const []) as List);
-        final settings = await ApiClient.instance.get(ApiEndpoints.adminSettings);
+        final settings =
+            await ApiClient.instance.get(ApiEndpoints.adminSettings);
         _settings = (settings as Map).cast<String, dynamic>();
         // Town profile: don't clobber unsaved edits on the silent poll.
         final profileResp =
@@ -273,21 +289,30 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           }
         }
       }
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _booted = true;
+        });
+      }
     } catch (e) {
       if (silent) return; // keep what's on screen; next tick retries
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text("Couldn't load this section: "
+          content: Text(
+              "Couldn't load this section: "
               "${e is ApiException ? e.message : "$e"}",
               style: const TextStyle(fontSize: 13)),
           backgroundColor: AppColors.errorInk,
           behavior: SnackBarBehavior.floating,
         ));
       }
-      setState(() {
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _booted = true;
+        });
+      }
     }
   }
 
@@ -312,8 +337,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   /// Exports the loaded orders as CSV (clipboard) — the console's own data,
   /// no extra backend round-trip needed.
   Future<void> _exportOrders() async {
-    final buffer = StringBuffer(
-        "order_id,restaurant,total,status\n");
+    final buffer = StringBuffer("order_id,restaurant,total,status\n");
     for (final o in _orders) {
       buffer.writeln(
           "${o.id},\"${o.restaurantName.replaceAll('"', '""')}\",${o.total},${o.status}");
@@ -371,8 +395,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Future<void> _patchRestaurant(int id, Map<String, dynamic> body,
       {bool reload = true}) async {
     try {
-      await ApiClient.instance.patch(ApiEndpoints.adminRestaurant(id),
-          body: body);
+      await ApiClient.instance
+          .patch(ApiEndpoints.adminRestaurant(id), body: body);
       if (reload) await _load("restaurants", silent: true);
     } catch (e) {
       _showError(e);
@@ -483,8 +507,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final rows = _visibleAuditLogs();
     final buffer = StringBuffer("id,timestamp,actor,action,resource,detail\n");
     for (final e in rows) {
-      final csv = (Object? v) =>
-          '"${(v ?? "").toString().replaceAll('"', '""')}"';
+      final csv =
+          (Object? v) => '"${(v ?? "").toString().replaceAll('"', '""')}"';
       buffer.writeln(
           "${e["id"]},${csv(e["created_at"])},${csv(_actorName(e))},${csv(e["action"])},${csv("${e["resource_type"] ?? ""}#${e["resource_id"] ?? ""}")},${csv(e["detail"])}");
     }
@@ -551,7 +575,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       if (x["day"] != y["day"] ||
           x["open"] != y["open"] ||
           x["close"] != y["close"] ||
-          ((x["enabled"] as bool?) ?? true) != ((y["enabled"] as bool?) ?? true)) {
+          ((x["enabled"] as bool?) ?? true) !=
+              ((y["enabled"] as bool?) ?? true)) {
         return true;
       }
     }
@@ -643,8 +668,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text("Town settings saved.",
-            style: TextStyle(fontSize: 13)),
+        content: Text("Town settings saved.", style: TextStyle(fontSize: 13)),
         behavior: SnackBarBehavior.floating,
       ));
     } catch (e) {
@@ -676,7 +700,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ? (resp["barangay"] as Map).cast<String, dynamic>()
           : null;
       setState(() {
-        final idx = _barangays.indexWhere((b) => (b["id"] as num?)?.toInt() == id);
+        final idx =
+            _barangays.indexWhere((b) => (b["id"] as num?)?.toInt() == id);
         if (updated != null && idx >= 0) _barangays[idx] = updated;
       });
       return true;
@@ -696,7 +721,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ? (resp["barangay"] as Map).cast<String, dynamic>()
           : null;
       setState(() {
-        final idx = _barangays.indexWhere((b) => (b["id"] as num?)?.toInt() == id);
+        final idx =
+            _barangays.indexWhere((b) => (b["id"] as num?)?.toInt() == id);
         if (updated != null && idx >= 0) _barangays[idx] = updated;
       });
       return true;
@@ -744,17 +770,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         "delivery_mode": deliveryMode,
         "service_fee": serviceFee,
         if (riderPayout != null) "rider_payout": riderPayout,
-        if (acceptTimeout != null)
-          "order_accept_timeout_min": acceptTimeout,
-        if (pickupTimeout != null)
-          "order_pickup_timeout_min": pickupTimeout,
+        if (acceptTimeout != null) "order_accept_timeout_min": acceptTimeout,
+        if (pickupTimeout != null) "order_pickup_timeout_min": pickupTimeout,
       });
       final settings = await ApiClient.instance.get(ApiEndpoints.adminSettings);
       setState(() => _settings = (settings as Map).cast<String, dynamic>());
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text("Operations settings saved.",
-            style: TextStyle(fontSize: 13)),
+        content:
+            Text("Operations settings saved.", style: TextStyle(fontSize: 13)),
         behavior: SnackBarBehavior.floating,
       ));
     } catch (e) {
@@ -861,22 +885,32 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   (String title, String sub) _auditTarget(Map<String, dynamic> e) {
     final type = (e["resource_type"] as String?) ?? "record";
     final id = e["resource_id"]?.toString();
-    final townName = _townBaseline?["name"] ?? _townProfile?["name"] ?? "Cabadbaran";
+    final townName =
+        _townBaseline?["name"] ?? _townProfile?["name"] ?? "Cabadbaran";
     if (type == "app_settings") {
       return ("$townName Town", "Town - TWN-001");
     }
     if (type == "barangay") {
       final found = _barangays.where((b) => "${b["id"]}" == id);
-      final name = found.isEmpty ? "Barangay" : (found.first["name"] as String? ?? "Barangay");
+      final name = found.isEmpty
+          ? "Barangay"
+          : (found.first["name"] as String? ?? "Barangay");
       return (name, id == null ? "Delivery area" : "Barangay #$id");
     }
-    if (type == "user") return ("User", id == null ? "User account" : "User #$id");
+    if (type == "user")
+      return ("User", id == null ? "User account" : "User #$id");
     if (type == "order") return ("Order", id == null ? "Order" : "Order #$id");
-    if (type == "restaurant") return ("Restaurant", id == null ? "Restaurant" : "Restaurant #$id");
-    if (type == "review") return ("Review", id == null ? "Review" : "Review #$id");
+    if (type == "restaurant")
+      return ("Restaurant", id == null ? "Restaurant" : "Restaurant #$id");
+    if (type == "review")
+      return ("Review", id == null ? "Review" : "Review #$id");
     final prettied = type.replaceAll("_", " ");
-    return (prettied.isEmpty ? "Record" : prettied[0].toUpperCase() + prettied.substring(1),
-        id == null ? "Record" : "$type #$id");
+    return (
+      prettied.isEmpty
+          ? "Record"
+          : prettied[0].toUpperCase() + prettied.substring(1),
+      id == null ? "Record" : "$type #$id"
+    );
   }
 
   bool _auditIsAccess(Map<String, dynamic> e) =>
@@ -938,8 +972,18 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final dt = DateTime.tryParse(iso ?? "")?.toLocal();
     if (dt == null) return "—";
     const months = [
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec"
     ];
     return "${dt.day.toString().padLeft(2, "0")} ${months[dt.month - 1]} ${dt.year}";
   }
@@ -984,8 +1028,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   void _showError(Object e) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(
-          e is ApiException ? e.message : "$e",
+      content: Text(e is ApiException ? e.message : "$e",
           style: const TextStyle(fontSize: 13)),
       backgroundColor: AppColors.errorInk,
       behavior: SnackBarBehavior.floating,
@@ -1021,7 +1064,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Widget build(BuildContext context) {
     ref.watch(currentUserProvider);
 
-    if (_loading) {
+    if (!_booted) {
       return Scaffold(
         backgroundColor: AppColors.cream,
         body: const Padding(
@@ -1079,7 +1122,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         final body = SingleChildScrollView(
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(26, 22, 26, 44),
-          child: TabZoomFade(tabKey: _tab, child: bodyContent),
+          child: TabSlideFade(tabKey: _tab, child: bodyContent),
         );
 
         // Mock shell: dark WORKSPACE sidebar on the left, breadcrumb bar
@@ -1091,8 +1134,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(26, 13, 26, 13),
               decoration: const BoxDecoration(
-                border:
-                    Border(bottom: BorderSide(color: AppColors.line)),
+                border: Border(bottom: BorderSide(color: AppColors.line)),
               ),
               child: Row(
                 children: [
@@ -1119,8 +1161,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       PopupMenuItem(
                           value: "logout",
                           child: Text("Sign out",
-                              style:
-                                  TextStyle(fontWeight: FontWeight.w700))),
+                              style: TextStyle(fontWeight: FontWeight.w700))),
                     ],
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1174,9 +1215,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     if (mounted) context.go("/");
   }
 
+  /// Section switch: fade the new panel in (the `TabSlideFade` around the
+  /// body) while gliding back to the top, so a tap never lands mid-page.
+  void _selectSection(String key) {
+    setState(() => _tab = key);
+    _load(key);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: MotionPrefs.gate(context) ? Duration.zero : Motion.base,
+        curve: Motion.smooth,
+      );
+    }
+  }
+
   // ---- sidebar rail (desktop) — dark WORKSPACE panel per mock ------
 
-  Widget _rail(List tabs) {
+  Widget _rail(List<(String, String, IconData)> tabs) {
     final totalOrders = _stats?.orders ?? _orders.length;
     final ridersOnline = _stats?.ridersOnline ?? 0;
     String? badgeFor(String key) {
@@ -1184,6 +1239,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       if (key == "riders" && ridersOnline > 0) return "$ridersOnline";
       return null;
     }
+
+    final selected = tabs.indexWhere((t) => t.$1 == _tab);
+
     return Container(
       width: 240,
       color: AppColors.dark,
@@ -1200,17 +1258,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   letterSpacing: 1.3,
                   color: AppColors.darkText.withValues(alpha: .55))),
           const SizedBox(height: 10),
-          for (final (key, label, icon) in tabs)
-            _DarkNavTile(
-              icon: icon,
-              label: label,
-              selected: _tab == key,
-              badge: badgeFor(key),
-              onTap: () {
-                setState(() => _tab = key);
-                _load(key);
-              },
-            ),
+          SlidingNavHighlight(
+            itemCount: tabs.length,
+            currentIndex: selected < 0 ? 0 : selected,
+            itemExtent: 41,
+            highlightHeight: 37,
+            color: Colors.white.withValues(alpha: .09),
+            itemBuilder: (context, index) {
+              final (key, label, icon) = tabs[index];
+              return _DarkNavTile(
+                icon: icon,
+                label: label,
+                selected: _tab == key,
+                badge: badgeFor(key),
+                onTap: () => _selectSection(key),
+              );
+            },
+          ),
           const Spacer(),
           Divider(color: Colors.white.withValues(alpha: .09), height: 1),
           const SizedBox(height: 14),
@@ -1273,46 +1337,55 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(AppRadius.field),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: selected
-                  ? Colors.white.withValues(alpha: .09)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(AppRadius.field),
-            ),
-            child: Row(
-              children: [
-                Icon(icon,
-                    size: 17,
-                    color: selected ? AppColors.brand : AppColors.darkText),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(label,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight:
-                              selected ? FontWeight.w800 : FontWeight.w600,
-                          color: selected
-                              ? Colors.white
-                              : AppColors.darkText)),
-                ),
-                if (badge != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand,
-                      borderRadius: BorderRadius.circular(20),
+          child: TweenAnimationBuilder<double>(
+            // The shared panel behind the rows slides between sections; the
+            // row only animates its icon/label colour and small icon lift.
+            tween:
+                Tween<double>(begin: selected ? 1 : 0, end: selected ? 1 : 0),
+            duration:
+                MotionPrefs.gate(context) ? Duration.zero : Motion.navSlide,
+            curve: Motion.smooth,
+            builder: (context, t, _) {
+              final iconColor =
+                  Color.lerp(AppColors.darkText, AppColors.brand, t)!;
+              final labelColor =
+                  Color.lerp(AppColors.darkText, Colors.white, t)!;
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Transform.scale(
+                      scale: 1 + .06 * t,
+                      child: Icon(icon, size: 17, color: iconColor),
                     ),
-                    child: Text(badge,
-                        style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white)),
-                  ),
-              ],
-            ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(label,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.lerp(
+                                  FontWeight.w600, FontWeight.w800, t),
+                              color: labelColor)),
+                    ),
+                    if (badge != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.brand,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(badge,
+                            style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white)),
+                      ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -1322,6 +1395,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   // ---- mobile tab row ---------------------------------------------------
 
   Widget _mobileTabs(List tabs) {
+    final duration = MotionPrefs.gate(context) ? Duration.zero : Motion.base;
     return Container(
       color: AppColors.dark,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1329,25 +1403,28 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         spacing: 6,
         children: [
           for (final (key, label, _) in tabs)
-            GestureDetector(
-              onTap: () {
-                setState(() => _tab = key);
-                _load(key);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 6),
+            PressScale(
+              onTap: () => _selectSection(key),
+              selected: _tab == key,
+              borderRadius: BorderRadius.circular(8),
+              child: AnimatedContainer(
+                duration: duration,
+                curve: Motion.smooth,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: _tab == key ? AppColors.brand : Colors.white10,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: _tab == key
-                            ? Colors.white
-                            : AppColors.darkText)),
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  curve: Motion.smooth,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _tab == key ? Colors.white : AppColors.darkText),
+                  child: Text(label),
+                ),
               ),
             ),
         ],
@@ -1392,8 +1469,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   const SizedBox(height: 4),
                   Text(
                       "Your Cabadbaran workplace, from the kitchen to the doorstep.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -1401,8 +1477,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               onPressed: () => _load("dashboard"),
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text("Refresh",
-                  style: TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w800)),
+                  style:
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.inkSoft,
                 side: const BorderSide(color: AppColors.line),
@@ -1491,11 +1567,20 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         // Secondary chips — users / restaurants / dishes totals.
         Row(
           children: [
-            _StatChip(icon: Icons.people_alt_rounded, value: "$users", label: "Users"),
+            _StatChip(
+                icon: Icons.people_alt_rounded,
+                value: "$users",
+                label: "Users"),
             const SizedBox(width: 12),
-            _StatChip(icon: Icons.storefront_rounded, value: "$restaurants", label: "Restaurants"),
+            _StatChip(
+                icon: Icons.storefront_rounded,
+                value: "$restaurants",
+                label: "Restaurants"),
             const SizedBox(width: 12),
-            _StatChip(icon: Icons.restaurant_menu_rounded, value: "$dishes", label: "Dishes"),
+            _StatChip(
+                icon: Icons.restaurant_menu_rounded,
+                value: "$dishes",
+                label: "Dishes"),
           ],
         ),
         const SizedBox(height: 22),
@@ -1531,8 +1616,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               Expanded(
                 child: Text(
                     "Review open orders and rider availability before assigning a delivery.",
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.muted)),
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.muted)),
               ),
             ],
           ),
@@ -1546,7 +1631,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     // # and restaurant name; Open = everything not delivered/cancelled).
     final byFilter = _orders.where((o) {
       if (_filter == null) return true;
-      if (_filter == "open") return o.status != "delivered" && o.status != "cancelled";
+      if (_filter == "open")
+        return o.status != "delivered" && o.status != "cancelled";
       if (_filter == "delivered") return o.status == "delivered";
       return true;
     }).toList();
@@ -1561,8 +1647,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final openCount = _orders
         .where((o) => o.status != "delivered" && o.status != "cancelled")
         .length;
-    final deliveredCount =
-        _orders.where((o) => o.status == "delivered").length;
+    final deliveredCount = _orders.where((o) => o.status == "delivered").length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1583,8 +1668,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   const SizedBox(height: 4),
                   Text(
                       "Review every order and move each delivery to its next step.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -1635,22 +1719,24 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             Container(
               width: 260,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(AppRadius.field),
-                border: Border.all(color: AppColors.line),
+                color: AppColors.creamDeep,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
               child: TextField(
                 onChanged: (v) => setState(() => _orderQuery = v),
                 decoration: const InputDecoration(
                   hintText: "Search order or restaurant",
-                  hintStyle: TextStyle(
-                      fontSize: 13, color: AppColors.muted),
+                  hintStyle: TextStyle(fontSize: 13, color: AppColors.muted),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  filled: false,
                   isDense: true,
                   prefixIcon: Icon(Icons.search_rounded,
                       size: 17, color: AppColors.muted),
-                  contentPadding: EdgeInsets.symmetric(
-                      horizontal: 4, vertical: 12),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                 ),
                 style: const TextStyle(fontSize: 13),
               ),
@@ -1688,14 +1774,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                           ),
                           child: Row(
                             children: [
-                              Expanded(flex: 2,
+                              Expanded(
+                                  flex: 2,
                                   child: Text("ORDER",
                                       style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.muted,
                                           letterSpacing: .4))),
-                              Expanded(flex: 2,
+                              Expanded(
+                                  flex: 2,
                                   child: Text("RESTAURANT",
                                       style: TextStyle(
                                           fontSize: 11.5,
@@ -1739,8 +1827,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                       ? "Showing all ${_orders.length} orders"
                                       : "Showing ${visible.length} of ${_orders.length} orders",
                                   style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.muted)),
+                                      fontSize: 11.5, color: AppColors.muted)),
                               const Spacer(),
                               IconButton(
                                 onPressed: null,
@@ -1755,8 +1842,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                       color: AppColors.inkSoft)),
                               IconButton(
                                 onPressed: null,
-                                icon: const Icon(
-                                    Icons.chevron_right_rounded,
+                                icon: const Icon(Icons.chevron_right_rounded,
                                     size: 18),
                                 visualDensity: VisualDensity.compact,
                               ),
@@ -1788,8 +1874,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                           color: AppColors.ink)),
                   const SizedBox(height: 2),
                   const Text("Use Update status to advance.",
-                      style: TextStyle(
-                          fontSize: 11, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 11, color: AppColors.muted)),
                 ],
               ),
               const SizedBox(width: 16),
@@ -1819,7 +1904,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Widget _buildDishes() {
     final restName = <int, String>{
       for (final r in _restaurants)
-        if ((r["id"] as num?) != null) (r["id"] as num).toInt(): (r["name"] as String?) ?? "Restaurant ${r["id"]}",
+        if ((r["id"] as num?) != null)
+          (r["id"] as num).toInt():
+              (r["name"] as String?) ?? "Restaurant ${r["id"]}",
     };
     final byRest = _dishes.where((d) {
       if (_dishRestaurant != "all") {
@@ -1831,9 +1918,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final visible = q.isEmpty
         ? byRest
         : byRest.where((d) {
-            return ((d["name"] as String?) ?? "")
-                    .toLowerCase()
-                    .contains(q) ||
+            return ((d["name"] as String?) ?? "").toLowerCase().contains(q) ||
                 (restName[(d["restaurant_id"] as num?)?.toInt()] ?? "")
                     .toLowerCase()
                     .contains(q);
@@ -1856,8 +1941,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 for (final r in _restaurants)
                   ("${r["id"]}", (r["name"] as String?) ?? "Restaurant"),
               ],
-              onChanged: (v) =>
-                  setState(() => _dishRestaurant = v ?? "all"),
+              onChanged: (v) => setState(() => _dishRestaurant = v ?? "all"),
             ),
           ],
         ),
@@ -1866,7 +1950,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             _TableHeader(
               children: [
-                _HeaderCell("DISH", flex: 4),
+                _HeaderCell("DISH", flex: 4, align: TextAlign.center),
                 _HeaderCell("RESTAURANT", flex: 4, align: TextAlign.center),
                 _HeaderCell("PRICE", flex: 2, align: TextAlign.center),
                 const SizedBox(width: 32),
@@ -1887,7 +1971,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 final price = (d["price"] as num?) ?? 0;
                 final available = (d["is_available"] as bool?) ?? true;
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                   decoration: const BoxDecoration(
                     border: Border(bottom: BorderSide(color: AppColors.line)),
                   ),
@@ -1904,10 +1989,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                 color: AppColors.creamDeep,
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: Icon(
-                                  Icons.restaurant_menu_rounded,
-                                  size: 14,
-                                  color: AppColors.muted),
+                              child: Icon(Icons.restaurant_menu_rounded,
+                                  size: 14, color: AppColors.muted),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -1924,8 +2007,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       ),
                       Expanded(
                         flex: 4,
-                        child: Text(
-                            restName[rid] ?? "Restaurant ${rid ?? ""}",
+                        child: Text(restName[rid] ?? "Restaurant ${rid ?? ""}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
@@ -1985,13 +2067,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             const Text("Open orders",
                 style: TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink)),
             const SizedBox(width: 10),
             if (open.isNotEmpty)
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppColors.brandSoft,
                   borderRadius: BorderRadius.circular(20),
@@ -2092,7 +2174,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           const SizedBox(width: 12),
           Text(peso(order.total),
               style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.ink)),
         ],
       ),
@@ -2120,13 +2203,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             children: [
               const Text("On the road",
                   style: TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.ink)),
               const Spacer(),
               if (rider != null && isOnline)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: AppColors.successBg,
                     borderRadius: BorderRadius.circular(20),
@@ -2159,13 +2243,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    (rider["full_name"] as String? ?? "R").isNotEmpty
-                        ? (rider["full_name"] as String)[0].toUpperCase()
-                        : "R",
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink)),
+                      (rider["full_name"] as String? ?? "R").isNotEmpty
+                          ? (rider["full_name"] as String)[0].toUpperCase()
+                          : "R",
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -2196,8 +2280,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 const SizedBox(width: 18),
                 _PanelStat(label: "Delivered", value: "$delivered"),
                 const SizedBox(width: 18),
-                _PanelStat(
-                    label: "COD remittance", value: pesoCompact(cod)),
+                _PanelStat(label: "COD remittance", value: pesoCompact(cod)),
               ],
             ),
             const SizedBox(height: 16),
@@ -2214,8 +2297,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       borderRadius: BorderRadius.circular(AppRadius.field)),
                 ),
                 child: const Text("View rider  →",
-                    style: TextStyle(
-                        fontSize: 12.5, fontWeight: FontWeight.w800)),
+                    style:
+                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
               ),
             ),
           ],
@@ -2235,8 +2318,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 color: AppColors.ink)),
         const SizedBox(height: 2),
         Text(label,
-            style: const TextStyle(
-                fontSize: 11, color: AppColors.muted)),
+            style: const TextStyle(fontSize: 11, color: AppColors.muted)),
       ],
     );
   }
@@ -2297,9 +2379,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             final plate = (r["plate_number"] as String? ?? "").toLowerCase();
             return name.contains(q) || plate.contains(q);
           }).toList();
-    final selectedIndex = _riders.isEmpty
-        ? 0
-        : _selectedRider.clamp(0, _riders.length - 1);
+    final selectedIndex =
+        _riders.isEmpty ? 0 : _selectedRider.clamp(0, _riders.length - 1);
     final rider = _riders.isEmpty ? null : _riders[selectedIndex];
 
     return Column(
@@ -2321,8 +2402,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   const SizedBox(height: 4),
                   Text(
                       "Availability, active runs, and COD remittance in one place.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -2330,8 +2410,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               onPressed: () => _load("riders"),
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text("Refresh",
-                  style: TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w800)),
+                  style:
+                      TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.inkSoft,
                 side: const BorderSide(color: AppColors.line),
@@ -2356,8 +2436,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     padding: const EdgeInsets.all(32),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius:
-                          BorderRadius.circular(AppRadius.card),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
                       boxShadow: AppShadows.soft,
                     ),
                     child: const EmptyView(
@@ -2407,8 +2486,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             child: Row(
               children: [
                 const Text("All riders",
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w800)),
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 const Spacer(),
                 Text(
                     "${_riders.length} ${_riders.length == 1 ? "rider" : "riders"}",
@@ -2422,17 +2501,19 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: Container(
               decoration: BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.circular(AppRadius.field),
-                border: Border.all(color: AppColors.line),
+                color: AppColors.creamDeep,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
               child: TextField(
                 onChanged: (v) => setState(() => _riderQuery = v),
                 decoration: const InputDecoration(
                   hintText: "Search rider",
-                  hintStyle:
-                      TextStyle(fontSize: 12.5, color: AppColors.muted),
+                  hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  filled: false,
                   isDense: true,
                   prefixIcon: Icon(Icons.search_rounded,
                       size: 16, color: AppColors.muted),
@@ -2454,12 +2535,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             for (final r in filtered) _buildRiderListItem(r),
           const Divider(height: 1, color: AppColors.line),
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Text(
                 "Showing ${filtered.length} of ${_riders.length} riders",
-                style: const TextStyle(
-                    fontSize: 11, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
           ),
         ],
       ),
@@ -2501,9 +2580,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
-                      color: selected
-                          ? AppColors.brand
-                          : AppColors.inkSoft)),
+                      color: selected ? AppColors.brand : AppColors.inkSoft)),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -2524,9 +2601,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: isOnline
-                              ? AppColors.successInk
-                              : AppColors.muted,
+                          color:
+                              isOnline ? AppColors.successInk : AppColors.muted,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -2611,12 +2687,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: isOnline
-                          ? AppColors.successBg
-                          : AppColors.creamDeep,
+                      color:
+                          isOnline ? AppColors.successBg : AppColors.creamDeep,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Row(
@@ -2655,8 +2730,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         ? Icons.check_circle_rounded
                         : Icons.pause_circle_rounded,
                     size: 16,
-                    color:
-                        isOnline ? AppColors.successInk : AppColors.muted,
+                    color: isOnline ? AppColors.successInk : AppColors.muted,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -2664,8 +2738,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       activeRuns > 0
                           ? "Online with $activeRuns active run${activeRuns == 1 ? "" : "s"}. They'll receive new orders in the queue."
                           : "Online with no active runs. Review open orders for the next assignment.",
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.muted),
+                      style:
+                          const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                   ),
                 ],
@@ -2749,47 +2823,51 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     required Color color,
     IconData icon = Icons.attach_money,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(10),
+    return Reveal(
+      scrollTrigger: true,
+      distance: 18,
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          boxShadow: AppShadows.soft,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 16, color: color),
                 ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 16, color: color),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(value,
-              style: TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w800,
-                  color: AppColors.ink)),
-          const SizedBox(height: 4),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.muted)),
-          const SizedBox(height: 2),
-          Text(sub,
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.muted)),
-        ],
+                const Spacer(),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(value,
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink)),
+            const SizedBox(height: 4),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted)),
+            const SizedBox(height: 2),
+            Text(sub,
+                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+          ],
+        ),
       ),
     );
   }
@@ -2844,8 +2922,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   color: AppColors.ink)),
           const SizedBox(height: 3),
           Text(sub,
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.muted)),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted)),
         ],
       ),
     );
@@ -2875,8 +2952,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       color: AppColors.ink)),
               const Spacer(),
               Text("$activeRuns runs",
-                  style: const TextStyle(
-                      fontSize: 11.5, color: AppColors.muted)),
+                  style:
+                      const TextStyle(fontSize: 11.5, color: AppColors.muted)),
             ],
           ),
           const SizedBox(height: 22),
@@ -2888,8 +2965,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   height: 64,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                        color: AppColors.line, width: 2),
+                    border: Border.all(color: AppColors.line, width: 2),
                   ),
                   alignment: Alignment.center,
                   child: Icon(Icons.electric_bike_rounded,
@@ -2905,8 +2981,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 const Text(
                     "There are no active deliveries assigned to this rider.",
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontSize: 12.5, color: AppColors.muted)),
+                    style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
                 const SizedBox(height: 14),
                 OutlinedButton(
                   onPressed: onReviewOrders,
@@ -2916,12 +2991,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 10),
                     shape: RoundedRectangleBorder(
-                        borderRadius:
-                            BorderRadius.circular(AppRadius.field)),
+                        borderRadius: BorderRadius.circular(AppRadius.field)),
                   ),
                   child: const Text("Review open orders  ->",
-                      style: TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w800)),
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -2976,10 +3050,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   letterSpacing: -0.02,
                   color: AppColors.ink)),
           const SizedBox(height: 6),
-          const Text(
-              "No COD remittance has been recorded for this rider yet.",
-              style: TextStyle(
-                  fontSize: 12, color: AppColors.muted, height: 1.4)),
+          const Text("No COD remittance has been recorded for this rider yet.",
+              style:
+                  TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4)),
           const SizedBox(height: 14),
           const Divider(height: 1, color: AppColors.line),
           const SizedBox(height: 10),
@@ -2990,10 +3063,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   size: 14, color: AppColors.muted),
               SizedBox(width: 8),
               Expanded(
-                child: Text(
-                    "Remitted amount is separate from order revenue.",
-                    style: TextStyle(
-                        fontSize: 11, color: AppColors.muted)),
+                child: Text("Remitted amount is separate from order revenue.",
+                    style: TextStyle(fontSize: 11, color: AppColors.muted)),
               ),
             ],
           ),
@@ -3013,8 +3084,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     return Container(
       decoration: BoxDecoration(
         color: expanded ? const Color(0xFFFFF7ED) : Colors.white,
-        border:
-            Border(bottom: BorderSide(color: AppColors.line)),
+        border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3023,12 +3093,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             child: Row(
               children: [
-                Expanded(flex: 2,
+                Expanded(
+                    flex: 2,
                     child: Text("#${order.id}",
                         style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink))),
-                Expanded(flex: 2,
+                Expanded(
+                    flex: 2,
                     child: Row(
                       children: [
                         Container(
@@ -3057,12 +3130,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 Expanded(
                     child: Text(peso(order.total),
                         style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink),
                         textAlign: TextAlign.right)),
                 Expanded(
-                    child: StatusPill(label: status.label,
-                        color: status.pillColor, small: true)),
+                    child: StatusPill(
+                        label: status.label,
+                        color: status.pillColor,
+                        small: true)),
                 Expanded(
                     child: Align(
                         alignment: Alignment.centerRight,
@@ -3078,8 +3154,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.muted))
                             : PopupMenuButton<String>(
-                                onSelected: (v) =>
-                                    _setOrderStatus(order, v),
+                                onSelected: (v) => _setOrderStatus(order, v),
                                 itemBuilder: (_) => [
                                   PopupMenuItem(
                                     value: next.apiValue,
@@ -3090,10 +3165,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 6),
                                   decoration: BoxDecoration(
-                                    border: Border.all(
-                                        color: AppColors.line),
-                                    borderRadius: BorderRadius.circular(
-                                        AppRadius.field),
+                                    border: Border.all(color: AppColors.line),
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.field),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -3116,8 +3190,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   width: 28,
                   child: IconButton(
                     onPressed: () => setState(() {
-                      _expandedOrderId =
-                          expanded ? null : order.id;
+                      _expandedOrderId = expanded ? null : order.id;
                     }),
                     icon: Icon(
                         expanded
@@ -3175,12 +3248,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           const SizedBox(height: 6),
           Text(
               "Subtotal ${peso(order.subtotal)} · Delivery ${peso(order.deliveryFee)} · Service ${peso(order.serviceFee)} · Discount ${peso(order.discount)}",
-              style: const TextStyle(
-                  fontSize: 11.5, color: AppColors.muted)),
+              style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
           if (order.placedAt != null)
             Text("Placed ${formatDateTime(order.placedAt)}",
-                style: const TextStyle(
-                    fontSize: 11.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
         ],
       ),
     );
@@ -3203,7 +3274,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     );
   }
 
-  Widget _PillChip({required String label, int? count, required bool selected, required VoidCallback onTap}) {
+  Widget _PillChip(
+      {required String label,
+      int? count,
+      required bool selected,
+      required VoidCallback onTap}) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -3225,8 +3300,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             if (count != null) ...[
               const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: selected ? AppColors.brand : AppColors.creamDeep,
                   borderRadius: BorderRadius.circular(20),
@@ -3235,9 +3309,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: selected
-                            ? Colors.white
-                            : AppColors.inkSoft)),
+                        color: selected ? Colors.white : AppColors.inkSoft)),
               ),
             ],
           ],
@@ -3287,8 +3359,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                           TextSpan(text: label),
                           TextSpan(
                               text: "  $count",
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w800)),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
                         ],
                       ),
                     ),
@@ -3296,9 +3368,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   Container(
                     height: 2,
                     width: 36,
-                    color: current == key
-                        ? AppColors.brand
-                        : Colors.transparent,
+                    color:
+                        current == key ? AppColors.brand : Colors.transparent,
                   ),
                 ],
               ),
@@ -3343,14 +3414,23 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         onChanged: onChanged,
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle:
-              const TextStyle(fontSize: 13, color: AppColors.muted),
-          border: InputBorder.none,
+          hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+          filled: true,
+          fillColor: AppColors.creamDeep,
           isDense: true,
           prefixIcon: const Icon(Icons.search_rounded,
               size: 17, color: AppColors.muted),
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 2, vertical: 12),
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              borderSide: BorderSide.none),
+          enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              borderSide: BorderSide.none),
+          focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              borderSide: const BorderSide(color: AppColors.brand, width: 1.4)),
         ),
         style: const TextStyle(fontSize: 13),
       ),
@@ -3358,21 +3438,27 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   Widget _TableCard({required List<Widget> children}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.soft,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
+    return Reveal(
+      scrollTrigger: true,
+      distance: 20,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          boxShadow: AppShadows.soft,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
       ),
     );
   }
 
   Widget _TableHeader({required List<Widget> children}) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
       decoration: BoxDecoration(
         color: AppColors.creamDeep,
@@ -3411,14 +3497,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 11.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
           ),
           const SizedBox(width: 8),
           IconButton(
             onPressed: null,
-            icon: const Icon(Icons.chevron_left_rounded,
-                size: 18),
+            icon: const Icon(Icons.chevron_left_rounded, size: 18),
             visualDensity: VisualDensity.compact,
           ),
           const Text("1 of 1",
@@ -3428,8 +3512,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   color: AppColors.inkSoft)),
           IconButton(
             onPressed: null,
-            icon: const Icon(Icons.chevron_right_rounded,
-                size: 18),
+            icon: const Icon(Icons.chevron_right_rounded, size: 18),
             visualDensity: VisualDensity.compact,
           ),
         ],
@@ -3450,8 +3533,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             Icon(icon, size: 34, color: AppColors.muted),
             const SizedBox(height: 10),
             Text(message,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
           ],
         ),
       ),
@@ -3466,7 +3548,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     bool emphasis = false,
   }) {
     // `emphasis` = solid brand band (mock: the users-tab note).
-    final bg = emphasis ? AppColors.brand : AppColors.brandSoft.withValues(alpha: .55);
+    final bg =
+        emphasis ? AppColors.brand : AppColors.brandSoft.withValues(alpha: .55);
     final fg = emphasis ? AppColors.ink : AppColors.inkSoft;
     return Container(
       width: double.infinity,
@@ -3478,8 +3561,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       child: Row(
         children: [
           Icon(icon,
-              size: 15,
-              color: emphasis ? AppColors.ink : AppColors.brandDark),
+              size: 15, color: emphasis ? AppColors.ink : AppColors.brandDark),
           const SizedBox(width: 10),
           Expanded(
             child: Text(text,
@@ -3659,16 +3741,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             _TableHeader(
               children: [
-                _HeaderCell("USER",
-                    width: _userColWidth, align: TextAlign.left),
+                _HeaderCell("USER", flex: _userFlex, align: TextAlign.center),
                 _HeaderCell("ROLE",
-                    width: _userRoleColWidth, align: TextAlign.center),
+                    flex: _userRoleFlex, align: TextAlign.center),
                 _HeaderCell("STATUS",
-                    width: _userStatusColWidth, align: TextAlign.center),
+                    flex: _userStatusFlex, align: TextAlign.center),
                 _HeaderCell("LAST ACTIVE",
-                    width: _userLastActiveColWidth, align: TextAlign.center),
-                _HeaderCell("", width: _userActionColWidth,
-                    align: TextAlign.right),
+                    flex: _userLastActiveFlex, align: TextAlign.center),
+                _HeaderCell("", flex: _userActionFlex, align: TextAlign.right),
               ],
             ),
             if (visible.isEmpty)
@@ -3700,47 +3780,49 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
 
   Widget _rolePill(String role) {
     final (label, bg, fg) = switch (role) {
-      "restaurant" =>
-        ("Restaurant", AppColors.successBg, AppColors.successInk),
+      "restaurant" => ("Restaurant", AppColors.successBg, AppColors.successInk),
       "rider" => ("Rider", const Color(0xFFE8F4FD), const Color(0xFF2563EB)),
       _ => ("Customer", AppColors.errorBg, AppColors.errorInk),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Text(label,
-          style: TextStyle(
-              fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
+          style:
+              TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: fg)),
     );
   }
 
   Widget _statusPill(bool isActive) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: isActive ? AppColors.successBg : AppColors.errorBg,
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Text(isActive ? "Active" : "Suspended",
           style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
               color: isActive ? AppColors.successInk : AppColors.errorInk)),
     );
   }
 
   Widget _userActionButton(bool isActive, int? id) {
-    return CabagoButton(
-      label: isActive ? "Suspend" : "Reactivate",
-      small: true,
-      style: CabagoButtonStyle.ghost,
-      onPressed: id == null ? null : () => _setUserStatus(id, isActive),
+    // The mock's row action is a wide outlined pill pinned to the right.
+    return SizedBox(
+      width: 116,
+      child: CabagoButton(
+        label: isActive ? "Suspend" : "Reactivate",
+        small: true,
+        style: CabagoButtonStyle.ghost,
+        onPressed: id == null ? null : () => _setUserStatus(id, isActive),
+      ),
     );
   }
-
 
   Widget _RoleDropdown({
     required String? value,
@@ -3827,59 +3909,54 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final lastActive = u["last_active_at"] as String?;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: [
-          SizedBox(
-            width: _userColWidth,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+          Expanded(
+            flex: _userFlex,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    _Avatar(name, size: 30),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink)),
-                          const SizedBox(height: 2),
-                          Text(email,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 12, color: AppColors.inkSoft)),
-                        ],
-                      ),
-                    ),
-                  ],
+                _Avatar(name, size: 38),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink)),
+                      const SizedBox(height: 3),
+                      Text(email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12.5, color: AppColors.inkSoft)),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          SizedBox(
-            width: _userRoleColWidth,
+          Expanded(
+            flex: _userRoleFlex,
             child: Align(alignment: Alignment.center, child: _rolePill(role)),
           ),
-          SizedBox(
-            width: _userStatusColWidth,
+          Expanded(
+            flex: _userStatusFlex,
             child: Align(
                 alignment: Alignment.center, child: _statusPill(isActive)),
           ),
-          SizedBox(
-            width: _userLastActiveColWidth,
+          Expanded(
+            flex: _userLastActiveFlex,
             child: Align(
               alignment: Alignment.center,
               child: Text(lastActive == null ? "—" : formatDayLabel(lastActive),
@@ -3887,8 +3964,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       fontSize: 12.5, color: AppColors.inkSoft)),
             ),
           ),
-          SizedBox(
-            width: _userActionColWidth,
+          Expanded(
+            flex: _userActionFlex,
             child: Align(
               alignment: Alignment.centerRight,
               child: _userActionButton(isActive, id),
@@ -3898,7 +3975,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       ),
     );
   }
-
 
   Future<void> _deleteSelectedUsers() async {
     final ids = _selectedUsers.toList();
@@ -3935,8 +4011,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text("Add a user",
-            style:
-                TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: const Text(
             "Accounts are created from the sign-up page (customers, restaurant owners, and riders). Once an account exists, change its role from this table to grant access.",
             style: TextStyle(
@@ -4025,8 +4100,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final ownerlessCount =
         _restaurants.where((r) => r["owner_user_id"] == null).length;
     final categories = _restaurants
-        .map((r) => (r["category"] as Map<String, dynamic>?)?["name"]
-            as String?)
+        .map(
+            (r) => (r["category"] as Map<String, dynamic>?)?["name"] as String?)
         .whereType<String>()
         .toSet()
         .toList()
@@ -4051,8 +4126,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   const SizedBox(height: 4),
                   Text(
                       "Manage restaurant availability, ownership, and featured placement.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -4097,12 +4171,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   ),
                 ),
                 InkWell(
-                  onTap: () =>
-                      setState(() => _restaurantsFilter = "ownerless"),
+                  onTap: () => setState(() => _restaurantsFilter = "ownerless"),
                   borderRadius: BorderRadius.circular(6),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     child: Text("Review ownership →",
                         style: const TextStyle(
                             fontSize: 12.5,
@@ -4149,8 +4222,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 ("active", "Active"),
                 ("inactive", "Closed"),
               ],
-              onChanged: (v) =>
-                  setState(() => _restaurantStatus = v ?? "all"),
+              onChanged: (v) => setState(() => _restaurantStatus = v ?? "all"),
             ),
           ],
         ),
@@ -4217,8 +4289,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     borderRadius: BorderRadius.circular(9),
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                      name.isNotEmpty ? name[0].toUpperCase() : "R",
+                  child: Text(name.isNotEmpty ? name[0].toUpperCase() : "R",
                       style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
@@ -4309,8 +4380,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 TextButton(
                   onPressed: id == null
                       ? null
-                      : () => _toggleRestaurantFlag(
-                          id, "is_featured", !isFeatured),
+                      : () =>
+                          _toggleRestaurantFlag(id, "is_featured", !isFeatured),
                   style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 4),
@@ -4324,8 +4395,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 TextButton(
                   onPressed: id == null
                       ? null
-                      : () => _toggleRestaurantFlag(
-                          id, "is_active", !isActive),
+                      : () => _toggleRestaurantFlag(id, "is_active", !isActive),
                   style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 4),
@@ -4347,11 +4417,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   }
 
   Future<void> _showAssignOwnerDialog(int restaurantId) async {
-    final candidates = _users
-        .where((u) => u["role"] == "restaurant")
-        .toList();
-    final nameMatches = _restaurants.where((r) =>
-        (r["id"] as num?)?.toInt() == restaurantId);
+    final candidates = _users.where((u) => u["role"] == "restaurant").toList();
+    final nameMatches =
+        _restaurants.where((r) => (r["id"] as num?)?.toInt() == restaurantId);
     final name = nameMatches.isEmpty
         ? "restaurant"
         : nameMatches.first["name"] as String? ?? "restaurant";
@@ -4359,8 +4427,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text("Assign owner to $name",
-            style: const TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: SizedBox(
           width: 420,
           child: candidates.isEmpty
@@ -4373,23 +4440,18 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     children: [
                       for (final u in candidates)
                         ListTile(
-                          leading: _Avatar(
-                              u["full_name"] as String? ?? "R", size: 36),
-                          title: Text(
-                              u["full_name"] as String? ?? "Owner",
+                          leading: _Avatar(u["full_name"] as String? ?? "R",
+                              size: 36),
+                          title: Text(u["full_name"] as String? ?? "Owner",
                               style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700)),
-                          subtitle: Text(
-                              u["email"] as String? ?? "",
+                                  fontSize: 13, fontWeight: FontWeight.w700)),
+                          subtitle: Text(u["email"] as String? ?? "",
                               style: const TextStyle(
-                                  fontSize: 11.5,
-                                  color: AppColors.muted)),
+                                  fontSize: 11.5, color: AppColors.muted)),
                           onTap: () {
                             Navigator.of(ctx).pop();
                             _assignOwner(
-                                restaurantId,
-                                (u["id"] as num?)?.toInt() ?? 0);
+                                restaurantId, (u["id"] as num?)?.toInt() ?? 0);
                           },
                         ),
                     ],
@@ -4410,14 +4472,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final nameCtrl = TextEditingController();
     final cuisineCtrl = TextEditingController();
     final feeCtrl = TextEditingController(text: "0");
-    int? categoryId = _categories.isEmpty
-        ? null
-        : (_categories.first["id"] as num?)?.toInt();
+    int? categoryId =
+        _categories.isEmpty ? null : (_categories.first["id"] as num?)?.toInt();
     if (_categories.isEmpty) {
       // Try to load categories once when the dialog opens.
       try {
-        final cats =
-            await ApiClient.instance.get(ApiEndpoints.adminCategories);
+        final cats = await ApiClient.instance.get(ApiEndpoints.adminCategories);
         _categories = List<Map<String, dynamic>>.from(
             (cats["items"] ?? const []) as List);
         if (categoryId == null && _categories.isNotEmpty) {
@@ -4550,9 +4610,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         ),
         child: Text(label,
             style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: fg)),
+                fontSize: 11, fontWeight: FontWeight.w800, color: fg)),
       ),
     );
   }
@@ -4584,16 +4642,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             _TableHeader(
               children: [
                 _HeaderCell("CODE",
-                    width: _promoCodeColWidth, align: TextAlign.left),
-                _HeaderCell("DETAILS", flex: 3),
+                    flex: _promoCodeFlex, align: TextAlign.center),
+                _HeaderCell("DETAILS",
+                    flex: _promoDetailsFlex, align: TextAlign.center),
                 _HeaderCell("STATUS",
-                    width: _promoStatusColWidth, align: TextAlign.center),
+                    flex: _promoStatusFlex, align: TextAlign.center),
                 _HeaderCell("USED",
-                    width: _promoUsedColWidth, align: TextAlign.center),
+                    flex: _promoUsedFlex, align: TextAlign.center),
                 _HeaderCell("EXPIRES",
-                    width: _promoExpiresColWidth, align: TextAlign.center),
-                _HeaderCell("", width: _promoActionColWidth,
-                    align: TextAlign.right),
+                    flex: _promoExpiresFlex, align: TextAlign.center),
+                _HeaderCell("", flex: _promoActionFlex, align: TextAlign.right),
               ],
             ),
             if (visible.isEmpty)
@@ -4604,7 +4662,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             else
               ...visible.map(_PromoRow),
             _TableFooter(
-                text: "Showing ${visible.length} of ${_promos.length} promo codes"),
+                text:
+                    "Showing ${visible.length} of ${_promos.length} promo codes"),
           ],
         ),
         const SizedBox(height: 24),
@@ -4634,22 +4693,25 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         (expiresAt != null &&
             DateTime.tryParse(expiresAt)?.isBefore(DateTime.now()) == true);
 
-    final usedLabel = maxUses == null
-        ? "$timesUsed / —"
-        : "$timesUsed / $maxUses";
+    final usedLabel =
+        maxUses == null ? "$timesUsed / —" : "$timesUsed / $maxUses";
 
     return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      alignment: Alignment.center,
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: [
-          SizedBox(
-            width: _promoCodeColWidth,
+          Expanded(
+            flex: _promoCodeFlex,
             child: Text(code,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -4657,16 +4719,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     color: AppColors.ink)),
           ),
           Expanded(
-            flex: 3,
+            flex: _promoDetailsFlex,
             child: Text(details,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, color: AppColors.ink)),
           ),
-          SizedBox(
-            width: _promoStatusColWidth,
-            child: Align(
-              alignment: Alignment.center,
+          Expanded(
+            flex: _promoStatusFlex,
+            child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
@@ -4683,26 +4745,22 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               ),
             ),
           ),
-          SizedBox(
-            width: _promoUsedColWidth,
-            child: Align(
-              alignment: Alignment.center,
-              child: Text(usedLabel,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.inkSoft)),
-            ),
+          Expanded(
+            flex: _promoUsedFlex,
+            child: Text(usedLabel,
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 12.5, color: AppColors.inkSoft)),
           ),
-          SizedBox(
-            width: _promoExpiresColWidth,
-            child: Align(
-              alignment: Alignment.center,
-              child: Text(_promoExpiresLabel(expiresAt),
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.inkSoft)),
-            ),
+          Expanded(
+            flex: _promoExpiresFlex,
+            child: Text(_promoExpiresLabel(expiresAt),
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 12.5, color: AppColors.inkSoft)),
           ),
-          SizedBox(
-            width: _promoActionColWidth,
+          Expanded(
+            flex: _promoActionFlex,
             child: Align(
               alignment: Alignment.centerRight,
               child: CabagoButton(
@@ -4814,8 +4872,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 borderRadius: BorderRadius.circular(AppRadius.field),
                 borderSide: const BorderSide(color: AppColors.brand)),
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12, vertical: 12),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           ),
           style: const TextStyle(fontSize: 13),
         ),
@@ -4857,7 +4915,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
   }
 
-
   Widget _PromoGuideCard({
     required String step,
     required String title,
@@ -4898,9 +4955,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             const SizedBox(height: 4),
             Text(body,
                 style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.muted,
-                    height: 1.4)),
+                    fontSize: 11.5, color: AppColors.muted, height: 1.4)),
           ],
         ),
       ),
@@ -5065,13 +5120,16 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _PromoDetailRow(label: "Discount",
+              _PromoDetailRow(
+                  label: "Discount",
                   value: type == "fixed"
                       ? "₱${value.toStringAsFixed(2)} fixed off"
                       : "$value% off"),
-              _PromoDetailRow(label: "Minimum spend",
+              _PromoDetailRow(
+                  label: "Minimum spend",
                   value: "₱${minOrder.toStringAsFixed(2)}"),
-              _PromoDetailRow(label: "Times used",
+              _PromoDetailRow(
+                  label: "Times used",
                   value: maxUses == null ? "$uses" : "$uses of $maxUses"),
               if (description != null && description.isNotEmpty)
                 _PromoDetailRow(label: "Description", value: description),
@@ -5109,8 +5167,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           SizedBox(
             width: 130,
             child: Text(label,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
           ),
           Expanded(
             child: Text(value,
@@ -5123,7 +5180,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       ),
     );
   }
-
 
   // =====================================================================
   // Town setup tab — mock: "Town setup" (Town details / Delivery coverage /
@@ -5217,8 +5273,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       suffixText: suffix,
-      suffixStyle:
-          const TextStyle(fontSize: 12, color: AppColors.muted),
+      suffixStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
     );
   }
 
@@ -5238,7 +5293,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         isDense: true,
         items: [
           for (final o in opts)
-            DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 13))),
+            DropdownMenuItem(
+                value: o, child: Text(o, style: const TextStyle(fontSize: 13))),
         ],
         onChanged: (v) => onChanged(v ?? value),
       ),
@@ -5256,8 +5312,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         key: ValueKey("$label-$_townRev"),
         initialValue: value % 1 == 0 ? "${value.toInt()}" : "$value",
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration:
-            _townInput("0", suffix: null).copyWith(prefixText: "₱"),
+        decoration: _townInput("0", suffix: null).copyWith(prefixText: "₱"),
         style: const TextStyle(fontSize: 13),
         onChanged: (v) =>
             onChanged(num.tryParse(v.trim().replaceAll(",", "")) ?? 0),
@@ -5279,8 +5334,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         keyboardType: TextInputType.number,
         decoration: _townInput("0", suffix: suffix),
         style: const TextStyle(fontSize: 13),
-        onChanged: (v) =>
-            onChanged(num.tryParse(v.trim()) ?? 0),
+        onChanged: (v) => onChanged(num.tryParse(v.trim()) ?? 0),
       ),
     );
   }
@@ -5388,8 +5442,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final chips = (<Map<String, dynamic>>[
       ...deliverableList,
     ])
-      ..sort((a, b) =>
-          ((a["name"] as String?) ?? "").compareTo((b["name"] as String?) ?? ""));
+      ..sort((a, b) => ((a["name"] as String?) ?? "")
+          .compareTo((b["name"] as String?) ?? ""));
     final visible = chips.take(6).toList();
     final extra = chips.length - visible.length;
     return _townCard(
@@ -5420,8 +5474,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                       color: AppColors.ink)),
               const SizedBox(width: 4),
               const Text("barangays total",
-                  style: TextStyle(
-                      fontSize: 12.5, color: AppColors.muted)),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
             ],
           ),
           const SizedBox(height: 12),
@@ -5435,7 +5488,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               children: [
                 for (final b in visible)
                   Container(
-                    padding: const EdgeInsets.only(left: 10, right: 6, top: 5, bottom: 5),
+                    padding: const EdgeInsets.only(
+                        left: 10, right: 6, top: 5, bottom: 5),
                     decoration: BoxDecoration(
                       color: AppColors.cream,
                       border: Border.all(color: AppColors.line),
@@ -5457,7 +5511,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                   final id = (b["id"] as num?)?.toInt();
                                   if (id == null) return;
                                   setState(() => _barangayActing = true);
-                                  final ok = await _toggleBarangayCoverage(id, false);
+                                  final ok =
+                                      await _toggleBarangayCoverage(id, false);
                                   if (mounted) {
                                     setState(() => _barangayActing = false);
                                   }
@@ -5475,7 +5530,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   ),
                 if (extra > 0)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: AppColors.brandSoft,
                       borderRadius: BorderRadius.circular(999),
@@ -5493,23 +5549,21 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             children: [
               const Expanded(
                 child: Text("Other addresses cannot check out",
-                    style: TextStyle(
-                        fontSize: 12, color: AppColors.muted)),
+                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
               ),
               OutlinedButton.icon(
                 onPressed: _showEditAreasDialog,
                 icon: const Icon(Icons.tune_rounded, size: 14),
                 label: const Text("Manage areas",
-                    style: TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700)),
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.inkSoft,
                   side: const BorderSide(color: AppColors.line),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                          AppRadius.field)),
+                      borderRadius: BorderRadius.circular(AppRadius.field)),
                 ),
               ),
             ],
@@ -5608,12 +5662,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           children: [
             _TableHeader(
               children: [
-                _HeaderCell("BARANGAY", flex: 2),
-                _HeaderCell("DELIVERY FEE", flex: 2),
+                _HeaderCell("BARANGAY",
+                    flex: _townBarangayFlex, align: TextAlign.center),
+                _HeaderCell("DELIVERY FEE",
+                    flex: _townFeeFlex, align: TextAlign.center),
                 _HeaderCell("STATUS",
-                    width: _townStatusColWidth, align: TextAlign.center),
-                _HeaderCell("", width: _townActionColWidth,
-                    align: TextAlign.right),
+                    flex: _townStatusFlex, align: TextAlign.center),
+                _HeaderCell("", flex: _townActionFlex, align: TextAlign.center),
               ],
             ),
             if (_barangays.isEmpty)
@@ -5659,7 +5714,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           const SizedBox(height: 14),
           Text(title,
               style: TextStyle(
-                  fontSize: 30, fontWeight: FontWeight.w800, color: AppColors.ink)),
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink)),
           const SizedBox(height: 2),
           Text(subTitle,
               style: TextStyle(
@@ -5667,8 +5724,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkSoft)),
           const SizedBox(height: 4),
-          Text(body,
-              style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          Text(body, style: TextStyle(fontSize: 12, color: AppColors.muted)),
         ],
       ),
     );
@@ -5689,26 +5745,30 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      alignment: Alignment.center,
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: [
           Expanded(
-            flex: 2,
+            flex: _townBarangayFlex,
             child: Text(name,
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, color: AppColors.ink)),
           ),
           Expanded(
-            flex: 2,
+            flex: _townFeeFlex,
             child: Text(feeLabel,
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, color: AppColors.inkSoft)),
           ),
-          SizedBox(
-            width: _townStatusColWidth,
-            child: Align(
-              alignment: Alignment.center,
+          Expanded(
+            flex: _townStatusFlex,
+            child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
@@ -5727,10 +5787,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               ),
             ),
           ),
-          SizedBox(
-            width: _townActionColWidth,
-            child: Align(
-              alignment: Alignment.centerRight,
+          Expanded(
+            flex: _townActionFlex,
+            child: Center(
               child: CabagoButton(
                 label: "Edit",
                 small: true,
@@ -5768,7 +5827,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: feeCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 labelText: "Delivery fee (₱)",
                 hintText: "35.00",
@@ -5790,8 +5850,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               if (name.isEmpty) return;
               final fee = num.tryParse(feeCtrl.text.trim());
               Navigator.of(ctx).pop();
-              await _createBarangay(
-                  name: name, fee: fee, isDeliverable: true);
+              await _createBarangay(name: name, fee: fee, isDeliverable: true);
             },
           ),
         ],
@@ -5813,7 +5872,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: Text("Edit $name",
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5830,7 +5890,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               const SizedBox(height: 6),
               TextField(
                 controller: feeCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                   hintText: "₱35.00",
                   border: OutlineInputBorder(),
@@ -5878,7 +5939,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     feeCtrl.dispose();
   }
 
-
   Widget _operationsSettingsCard(String mode) {
     return _townCard(
       icon: Icons.settings_rounded,
@@ -5895,14 +5955,17 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               SizedBox(
                 width: 230,
                 child: DropdownButtonFormField<String>(
-                  value: (mode == "flat" || mode == "per_barangay") ? mode : "flat",
+                  value: (mode == "flat" || mode == "per_barangay")
+                      ? mode
+                      : "flat",
                   decoration: const InputDecoration(
                     labelText: "Delivery mode",
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: const [
-                    DropdownMenuItem(value: "flat", child: Text("Flat delivery fee")),
+                    DropdownMenuItem(
+                        value: "flat", child: Text("Flat delivery fee")),
                     DropdownMenuItem(
                         value: "per_barangay", child: Text("Per-barangay fee")),
                   ],
@@ -5915,14 +5978,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 child: TextFormField(
                   key: ValueKey("svc-fee-$_townRev"),
                   initialValue: "${(_settings["service_fee"] as num?) ?? 0}",
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     labelText: "Service fee (₱)",
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (v) => _settings["service_fee"] =
-                      num.tryParse(v.trim()) ?? 0,
+                  onChanged: (v) =>
+                      _settings["service_fee"] = num.tryParse(v.trim()) ?? 0,
                 ),
               ),
               SizedBox(
@@ -5930,14 +5994,15 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 child: TextFormField(
                   key: ValueKey("rider-payout-$_townRev"),
                   initialValue: "${(_settings["rider_payout"] as num?) ?? 30}",
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     labelText: "Rider payout (₱)",
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (v) => _settings["rider_payout"] =
-                      num.tryParse(v.trim()) ?? 30,
+                  onChanged: (v) =>
+                      _settings["rider_payout"] = num.tryParse(v.trim()) ?? 30,
                 ),
               ),
               SizedBox(
@@ -5986,7 +6051,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 label: "Save operations",
                 small: true,
                 onPressed: () => _saveTownSettings(
-                  deliveryMode: mode == "per_barangay" ? "per_barangay" : "flat",
+                  deliveryMode:
+                      mode == "per_barangay" ? "per_barangay" : "flat",
                   serviceFee: (_settings["service_fee"] as num?) ?? 0,
                   riderPayout: (_settings["rider_payout"] as num?),
                   acceptTimeout:
@@ -6001,7 +6067,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       ),
     );
   }
-
 
   Future<void> _showEditAreasDialog() async {
     String query = "";
@@ -6018,8 +6083,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               final sorted = ([..._barangays])
                 ..sort((a, b) => ((a["name"] as String?) ?? "")
                     .compareTo((b["name"] as String?) ?? ""));
-              final deliverable =
-                  sorted.where((b) => (b["is_deliverable"] as bool?) == true).length;
+              final deliverable = sorted
+                  .where((b) => (b["is_deliverable"] as bool?) == true)
+                  .length;
               final unavailable = sorted.length - deliverable;
               final visible = sorted.where((b) {
                 if (areaFilter == "deliverable" &&
@@ -6040,21 +6106,17 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 children: [
                   const Text(
                       "Manage barangay fees and availability in Cabadbaran.",
-                      style:
-                          TextStyle(fontSize: 12.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     children: [
                       _AreaBadge(
-                          label: "${sorted.length} barangays",
-                          tone: "muted"),
+                          label: "${sorted.length} barangays", tone: "muted"),
                       _AreaBadge(
-                          label: "$deliverable deliverable",
-                          tone: "green"),
+                          label: "$deliverable deliverable", tone: "green"),
                       _AreaBadge(
-                          label: "$unavailable unavailable",
-                          tone: "muted"),
+                          label: "$unavailable unavailable", tone: "muted"),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -6064,10 +6126,25 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                         child: TextField(
                           decoration: InputDecoration(
                             hintText: "Search barangay",
+                            hintStyle: const TextStyle(
+                                fontSize: 13, color: AppColors.muted),
+                            filled: true,
+                            fillColor: AppColors.creamDeep,
                             prefixIcon: const Icon(Icons.search_rounded,
                                 size: 17, color: AppColors.muted),
                             border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10)),
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                borderSide: BorderSide.none),
+                            enabledBorder: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                borderSide: BorderSide.none),
+                            focusedBorder: OutlineInputBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.pill),
+                                borderSide: const BorderSide(
+                                    color: AppColors.brand, width: 1.4)),
                             isDense: true,
                           ),
                           onChanged: (v) => setLocal(() => query = v),
@@ -6114,12 +6191,12 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                     child: visible.isEmpty
                         ? const Center(
                             child: Text("No areas match.",
-                                style:
-                                    TextStyle(fontSize: 12, color: AppColors.muted)))
+                                style: TextStyle(
+                                    fontSize: 12, color: AppColors.muted)))
                         : ListView.separated(
                             itemCount: visible.length,
-                            separatorBuilder: (_, __) => const Divider(
-                                height: 1, color: AppColors.line),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1, color: AppColors.line),
                             itemBuilder: (_, i) {
                               final b = visible[i];
                               final id = (b["id"] as num?)?.toInt();
@@ -6152,9 +6229,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                           width: 90,
                                           child: TextField(
                                             controller: feeCtrl,
-                                            keyboardType:
-                                                const TextInputType.numberWithOptions(
-                                                    decimal: true),
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(
+                                                decimal: true),
                                             decoration: const InputDecoration(
                                               prefixText: "₱ ",
                                               isDense: true,
@@ -6171,8 +6248,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                               if (v.trim().isEmpty) return;
                                               final ok = await _setBarangayFee(
                                                   id,
-                                                  num.tryParse(v.trim()) ??
-                                                      0);
+                                                  num.tryParse(v.trim()) ?? 0);
                                               if (ok) {
                                                 setLocal(() {});
                                                 if (mounted) setState(() {});
@@ -6184,14 +6260,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                           onPressed: id == null
                                               ? null
                                               : () async {
-                                                  final v =
-                                                      feeCtrl.text.trim();
+                                                  final v = feeCtrl.text.trim();
                                                   if (v.isEmpty) return;
                                                   final ok =
-                                                      await _setBarangayFee(
-                                                          id,
-                                                          num.tryParse(v) ??
-                                                              0);
+                                                      await _setBarangayFee(id,
+                                                          num.tryParse(v) ?? 0);
                                                   if (ok) {
                                                     setLocal(() {});
                                                     if (mounted) {
@@ -6203,10 +6276,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                               padding:
                                                   const EdgeInsets.symmetric(
                                                       horizontal: 8),
-                                              minimumSize:
-                                                  const Size(0, 32),
-                                              foregroundColor:
-                                                  AppColors.brand),
+                                              minimumSize: const Size(0, 32),
+                                              foregroundColor: AppColors.brand),
                                           child: const Text("Apply",
                                               style: TextStyle(
                                                   fontSize: 12,
@@ -6230,7 +6301,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                                           id, v);
                                                   if (ok) {
                                                     setLocal(() {});
-                                                    if (mounted) setState(() {});
+                                                    if (mounted)
+                                                      setState(() {});
                                                   }
                                                 },
                                         ),
@@ -6266,8 +6338,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                             Icons.delete_outline_rounded,
                                             size: 18,
                                             color: AppColors.muted),
-                                        visualDensity:
-                                            VisualDensity.compact,
+                                        visualDensity: VisualDensity.compact,
                                       ),
                                     ),
                                   ),
@@ -6357,7 +6428,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           await ApiClient.instance.get(ApiEndpoints.adminSecurityDashboard);
       final hourly =
           await ApiClient.instance.get(ApiEndpoints.adminSecurityHourly);
-      final ips = await ApiClient.instance.get(ApiEndpoints.adminSecurityTopIps);
+      final ips =
+          await ApiClient.instance.get(ApiEndpoints.adminSecurityTopIps);
       final flags =
           await ApiClient.instance.get(ApiEndpoints.adminSecurityFlags);
       final events = await ApiClient.instance.get(
@@ -6374,14 +6446,14 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       setState(() {
         _securitySummary =
             ((summary["summary"] ?? const {}) as Map).cast<String, dynamic>();
-        _securityHourly =
-            List<Map<String, dynamic>>.from((hourly["items"] ?? const []) as List);
+        _securityHourly = List<Map<String, dynamic>>.from(
+            (hourly["items"] ?? const []) as List);
         _securityTopIps =
             List<Map<String, dynamic>>.from((ips["items"] ?? const []) as List);
-        _securityFlags =
-            List<Map<String, dynamic>>.from((flags["items"] ?? const []) as List);
-        _securityEvents =
-            List<Map<String, dynamic>>.from((events["items"] ?? const []) as List);
+        _securityFlags = List<Map<String, dynamic>>.from(
+            (flags["items"] ?? const []) as List);
+        _securityEvents = List<Map<String, dynamic>>.from(
+            (events["items"] ?? const []) as List);
       });
     } catch (e) {
       _showError(e);
@@ -6391,7 +6463,10 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
   Widget _buildSecurity() {
     final s = _securitySummary;
     final maxHour = _securityHourly.fold<int>(
-            0, (best, row) => (row["count"] as int? ?? 0) > best ? row["count"] as int : best) +
+            0,
+            (best, row) => (row["count"] as int? ?? 0) > best
+                ? row["count"] as int
+                : best) +
         1;
 
     return Column(
@@ -6403,7 +6478,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.02)),
         const SizedBox(height: 4),
-        Text("A read-only view of the activity log - nothing here can be edited or deleted.",
+        Text(
+            "A read-only view of the activity log - nothing here can be edited or deleted.",
             style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
         const SizedBox(height: 18),
         // 1. Today's summary cards (§13.2 element 1)
@@ -6474,8 +6550,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                   mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
                                     Container(
-                                      height:
-                                          26 * ((row["count"] as int? ?? 0) / maxHour),
+                                      height: 26 *
+                                          ((row["count"] as int? ?? 0) /
+                                              maxHour),
                                       decoration: BoxDecoration(
                                         color: (row["count"] as int? ?? 0) > 0
                                             ? AppColors.brand
@@ -6540,7 +6617,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                                     fontSize: 12, color: AppColors.muted)),
                             const SizedBox(width: 8),
                             _MonoPill(
-                              label: (row["blocked"] == true) ? "Blocked" : "Open",
+                              label:
+                                  (row["blocked"] == true) ? "Blocked" : "Open",
                               tone: (row["blocked"] == true)
                                   ? _MonoTone.amber
                                   : _MonoTone.muted,
@@ -6658,7 +6736,9 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   SizedBox(
                     width: 190,
                     child: DropdownButtonFormField<String>(
-                      value: _securityEventType.isEmpty ? null : _securityEventType,
+                      value: _securityEventType.isEmpty
+                          ? null
+                          : _securityEventType,
                       isDense: true,
                       decoration: const InputDecoration(
                           labelText: "Event type", isDense: true),
@@ -6712,8 +6792,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                   decoration: const BoxDecoration(
-                    border:
-                        Border(bottom: BorderSide(color: AppColors.line)),
+                    border: Border(bottom: BorderSide(color: AppColors.line)),
                   ),
                   child: Row(
                     children: [
@@ -6805,8 +6884,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               value: _auditActionFilter,
               width: 170,
               options: actionOptions,
-              onChanged: (v) =>
-                  setState(() => _auditActionFilter = v ?? "all"),
+              onChanged: (v) => setState(() => _auditActionFilter = v ?? "all"),
             ),
           ],
         ),
@@ -6816,10 +6894,13 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             _TableHeader(
               children: [
                 _HeaderCell("WHEN",
-                    width: _auditWhenColWidth, align: TextAlign.center),
-                _HeaderCell("ACTOR", flex: 2),
-                _HeaderCell("ACTION", flex: 2),
-                _HeaderCell("TARGET", flex: 2),
+                    flex: _auditWhenFlex, align: TextAlign.center),
+                _HeaderCell("ACTOR",
+                    flex: _auditActorFlex, align: TextAlign.center),
+                _HeaderCell("ACTION",
+                    flex: _auditActionFlex, align: TextAlign.center),
+                _HeaderCell("TARGET",
+                    flex: _auditTargetFlex, align: TextAlign.center),
               ],
             ),
             if (visible.isEmpty)
@@ -6855,8 +6936,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     if (action.contains("accepted") || detail.contains("accepted")) {
       return "Accepted order";
     }
-    if (action.contains("order.created") ||
-        detail.contains("placed order")) {
+    if (action.contains("order.created") || detail.contains("placed order")) {
       return "Placed order";
     }
     if (action.contains("delivered")) return "Marked delivered";
@@ -6881,7 +6961,6 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     return m != null ? m.group(0)! : "—";
   }
 
-
   Widget _auditFooter(int start, int end) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
@@ -6890,8 +6969,7 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           Expanded(
             child: Text(
                 "Showing $start–$end of $_auditTotal events · All times in PHT (UTC+8)",
-                style: const TextStyle(
-                    fontSize: 11.5, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted)),
           ),
           IconButton(
             onPressed: (_auditLoadingMore || _auditPage <= 1)
@@ -6924,43 +7002,52 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
     final target = _auditTarget(e);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: [
-          SizedBox(
-            width: _auditWhenColWidth,
+          Expanded(
+            flex: _auditWhenFlex,
             child: Text(_auditWhen(createdAt),
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.inkSoft)),
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 12.5, color: AppColors.inkSoft)),
           ),
           Expanded(
-            flex: 2,
+            flex: _auditActorFlex,
             child: Text(actorName,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink)),
           ),
           Expanded(
-            flex: 2,
+            flex: _auditActionFlex,
             child: Text(action,
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.inkSoft)),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: AppColors.inkSoft)),
           ),
           Expanded(
-            flex: 2,
+            flex: _auditTargetFlex,
             child: Text(target.$2,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.inkSoft)),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 12.5, color: AppColors.inkSoft)),
           ),
         ],
       ),
     );
   }
-
 
   Widget _auditExpandedPane(Map<String, dynamic> e, String targetTitle) {
     final id = e["id"]?.toString() ?? "";
@@ -6973,8 +7060,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         .where((s) => s.isNotEmpty)
         .toList();
     final action = (e["action"] as String?) ?? "";
-    final isTown = action.startsWith("town_profile.") ||
-        action.startsWith("settings.");
+    final isTown =
+        action.startsWith("town_profile.") || action.startsWith("settings.");
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
@@ -6986,10 +7073,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         children: [
           Row(
             children: [
-              Icon(
-                  isTown ? Icons.edit_note_rounded : Icons.history_rounded,
-                  size: 15,
-                  color: AppColors.brand),
+              Icon(isTown ? Icons.edit_note_rounded : Icons.history_rounded,
+                  size: 15, color: AppColors.brand),
               const SizedBox(width: 6),
               Text("$verb $targetTitle  EVT-$id",
                   style: const TextStyle(
@@ -7030,8 +7115,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
               Expanded(
                 child: Text(
                   "Saved by $actorName on ${_formatAuditDate(e["created_at"] as String?)} at ${_formatAuditTime(e["created_at"] as String?)}.${isTown ? " Applies to new orders in $targetTitle." : ""}",
-                  style: const TextStyle(
-                      fontSize: 11.5, color: AppColors.muted),
+                  style:
+                      const TextStyle(fontSize: 11.5, color: AppColors.muted),
                 ),
               ),
               const SizedBox(width: 12),
@@ -7074,7 +7159,8 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
       final sep = left.indexOf(" ");
       final key = sep >= 0 ? left.substring(0, sep) : left;
       final oldVal = sep >= 0 ? left.substring(sep + 1).trim() : "";
-      label = labels[key] ?? (key.isEmpty ? "CHANGE" : key.replaceAll("_", " ").toUpperCase());
+      label = labels[key] ??
+          (key.isEmpty ? "CHANGE" : key.replaceAll("_", " ").toUpperCase());
       final needsPeso = key.contains("fee") || key == "minimum_order";
       value = needsPeso && oldVal.isNotEmpty
           ? "₱$oldVal -> ₱$right"

@@ -51,7 +51,13 @@ String homeFor(String role) {
 bool _isLanding(String location) =>
     location == "/" ||
     location.startsWith("/login") ||
-    location.startsWith("/register");
+    location.startsWith("/register") ||
+    // Visitor-facing pages a signed-out user must be able to open:
+    // the recovery flow (§10) and the Privacy Notice linked from
+    // registration (§4.3). Without these the redirect bounces the tap
+    // straight back to /login.
+    location.startsWith("/forgot-password") ||
+    location.startsWith("/privacy-notice");
 
 /// Broadcasts auth changes so GoRouter re-evaluates redirects.
 class _AuthListenable extends ChangeNotifier {
@@ -133,8 +139,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Persistent shell: Discover / My orders / Favorites & profile share
       // one DashShell, so the rail and top bar stay put. Tab switches are not
-      // route pushes - TabZoomFade gives them the same zoom + fade as the
-      // Material page transition; pushes inside a branch are Material pages.
+      // route pushes - TabSlideFade gives them the same slide + fade as the
+      // route transition; pushes inside a branch are Material pages.
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => DashboardShell(
           navigationShell: navigationShell,

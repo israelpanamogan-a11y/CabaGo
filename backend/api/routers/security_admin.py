@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -26,12 +26,36 @@ from ..core.exceptions import ApiError
 from ..db.base import utcnow
 from ..db.models import ActivityLog, SecurityFlag, User
 from ..db.session import get_db
-from ..dependencies import require_roles
+from ..dependencies import get_current_user
 from ..services import activity_log, lockout_service
 
 router = APIRouter(prefix="/admin/security", tags=["admin-security"])
 
-admin_only = require_roles("admin")
+
+def admin_only(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Admin-only, and a refused visit is itself logged (§13.1).
+
+    A signed-in non-admin who asks for the dashboard is answered with
+    "Access denied." and the attempt is appended to the activity log as
+    ``ADMIN_ACCESS_DENIED`` - watching the logs is accountability, and the
+    probe is itself watched.
+    """
+    if user.role_name != "admin":
+        activity_log.record(
+            db,
+            activity_log.ADMIN_ACCESS_DENIED,
+            request=request,
+            username_typed=user.username or user.email,
+            user_id=user.id,
+            details="monitoring dashboard",
+            commit=True,
+        )
+        raise ApiError(403, "Access denied.", code="FORBIDDEN")
+    return user
 
 
 def _log_dashboard_view(db: Session, request=None) -> None:

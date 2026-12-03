@@ -3,7 +3,7 @@
 ///
 /// `DashboardShell` hands every tab the *same* `StatefulNavigationShell`
 /// (one `IndexedStack` survives across Discover / My orders / profile).
-/// `TabZoomFade` used to cross-fade the outgoing and incoming tabs with an
+/// `TabSlideFade` used to cross-fade the outgoing and incoming tabs with an
 /// `AnimatedSwitcher` keyed by `tabKey`, which keeps both copies mounted at
 /// once. With a `GlobalKey`-carrying child that is fatal:
 ///
@@ -13,7 +13,7 @@
 ///
 /// The broken render tree then spammed "object was given an infinite size
 /// during layout" and `mouse_tracker.dart` assertions - which the user saw
-/// as the app hanging after ordering and tapping back. `TabZoomFade` now
+/// as the app hanging after ordering and tapping back. `TabSlideFade` now
 /// animates its child in place, so this can no longer happen.
 library;
 
@@ -142,7 +142,8 @@ void main() {
     container.dispose();
   });
 
-  testWidgets("TabZoomFade animates a GlobalKeyed child without reparenting it",
+  testWidgets(
+      "TabSlideFade animates a GlobalKeyed child without reparenting it",
       (WidgetTester tester) async {
     final key = GlobalKey();
     // One child instance, reused across tab keys - exactly how the shell is
@@ -151,7 +152,7 @@ void main() {
 
     Widget wrap(String tab) => MaterialApp(
           home: Scaffold(
-            body: Center(child: TabZoomFade(tabKey: tab, child: child)),
+            body: Center(child: TabSlideFade(tabKey: tab, child: child)),
           ),
         );
 

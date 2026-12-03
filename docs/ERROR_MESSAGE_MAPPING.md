@@ -114,9 +114,9 @@ Email is stored in lower case.
 |---|---|
 | empty | `Password is required.` |
 | `short1` | `Password must be at least 8 characters long.` |
-| `alllettersonly` | `Password must include at least one number.` |
-| `12345678` | `Password must include at least one letter.` |
-| `password1` (Weak on the meter) | `Password is too weak. Add more characters to make it stronger.` |
+| `alllettersonly` | `Password must include at least one number (0-9).` |
+| `12345678` | `Password must include at least one uppercase letter (A-Z). Password must include at least one lowercase letter (a-z).` (every unmet rule is listed at once) |
+| `password1` (no capital, no symbol) | `Password must include at least one uppercase letter (A-Z). Password must include at least one special character (e.g. ! @ # $ % & *).` |
 | longer than 64 characters | `Password must be at most 64 characters.` |
 
 **Re-enter Password** — `Passwords do not match.`
@@ -126,9 +126,14 @@ Email is stored in lower case.
 
 | Password | Rating |
 |---|---|
-| shorter than 8, or no letter, or no digit | **Weak** — cannot be submitted |
-| 8+ characters with a letter and a digit, but under 10 characters or fewer than three character classes | **Medium** |
-| 10+ characters with at least three of: lower, upper, digit, symbol | **Strong** |
+| any rule above unmet | **Weak** — cannot be submitted |
+| every rule met, but under 10 characters | **Medium** |
+| every rule met and 10+ characters | **Strong** |
+
+**Forgot password / Change password** — the new password must rate
+**Strong**; a Medium one is refused with
+`Choose a stronger password: use at least 10 characters.`
+Registration accepts Medium or Strong.
 
 ## 8. System fields (§4.2)
 

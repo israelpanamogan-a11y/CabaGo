@@ -20,6 +20,7 @@ class AuthState {
     this.devCodeEmail,
     this.retryAfterSeconds = 60,
     this.expiresInMinutes = 1,
+    this.lockoutSeconds = 0,
   });
 
   final AuthPhase phase;
@@ -49,6 +50,11 @@ class AuthState {
   /// too, so the label under the field always tells the truth.
   final int expiresInMinutes;
 
+  /// Seconds left on a server-enforced log-in lockout (§8.3). 0 = not
+  /// locked. The login screen ticks this down and hides the notice when
+  /// it reaches 0.
+  final int lockoutSeconds;
+
   AuthState copyWith({
     AuthPhase? phase,
     AppUser? user,
@@ -60,6 +66,8 @@ class AuthState {
     String? devCodeEmail,
     int? retryAfterSeconds,
     int? expiresInMinutes,
+    int? lockoutSeconds,
+    bool clearLockout = false,
   }) =>
       AuthState(
         phase: phase ?? this.phase,
@@ -71,6 +79,8 @@ class AuthState {
         devCodeEmail: devCodeEmail ?? this.devCodeEmail,
         retryAfterSeconds: retryAfterSeconds ?? this.retryAfterSeconds,
         expiresInMinutes: expiresInMinutes ?? this.expiresInMinutes,
+        lockoutSeconds:
+            clearLockout ? 0 : (lockoutSeconds ?? this.lockoutSeconds),
       );
 }
 
@@ -132,17 +142,29 @@ class AuthController extends AsyncNotifier<AuthState> {
           retryAfterSeconds:
               (result["retry_after_seconds"] as num?)?.toInt() ?? 60,
           expiresInMinutes:
-              (result["expires_in_minutes"] as num?)?.toInt() ?? 1,
+              (result["expires_in_minutes"] as num?)?.toInt() ?? 4,
         );
       } on ApiException catch (e) {
         return AuthState(
           phase: AuthPhase.signedOut,
           error: e.message,
           fieldErrors: _fields(e),
+          lockoutSeconds: _lockoutSecondsFrom(e),
         );
       }
     });
     return state.valueOrNull?.error == null;
+  }
+
+  /// Seconds carried by a 429 ACCOUNT_LOCKED answer, if any (§8.3).
+  static int _lockoutSecondsFrom(ApiException e) {
+    if (e.code != "ACCOUNT_LOCKED") return 0;
+    final raw = e.fieldErrors["retry_after_seconds"];
+    final value = raw is List && raw.isNotEmpty ? raw.first : raw;
+    final parsed = int.tryParse("$value");
+    if (parsed != null) return parsed;
+    final match = RegExp(r"(\d+)\s*second").firstMatch(e.message);
+    return match == null ? 0 : (int.tryParse(match.group(1)!) ?? 0);
   }
 
   /// Step 2 of the log-in: the emailed code creates the session.
@@ -223,7 +245,7 @@ class AuthController extends AsyncNotifier<AuthState> {
           retryAfterSeconds:
               (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
           expiresInMinutes:
-              (result?["expires_in_minutes"] as num?)?.toInt() ?? 1,
+              (result?["expires_in_minutes"] as num?)?.toInt() ?? 4,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -286,7 +308,7 @@ class AuthController extends AsyncNotifier<AuthState> {
           retryAfterSeconds:
               (result?["retry_after_seconds"] as num?)?.toInt() ?? 60,
           expiresInMinutes:
-              (result?["expires_in_minutes"] as num?)?.toInt() ?? 1,
+              (result?["expires_in_minutes"] as num?)?.toInt() ?? 4,
         );
       } on ApiException catch (e) {
         return AuthState(
@@ -338,7 +360,7 @@ class AuthController extends AsyncNotifier<AuthState> {
   void clearError() {
     final current = state.valueOrNull;
     if (current != null) {
-      state = AsyncValue.data(current.copyWith(clearError: true));
+      state = AsyncValue.data(current.copyWith(clearError: true, clearLockout: true));
     }
   }
 

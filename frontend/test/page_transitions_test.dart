@@ -11,14 +11,19 @@ import "package:go_router/go_router.dart";
 void main() {
   // Assert on the theme's transition map directly: AppTheme.light() also
   // loads Google Fonts, which hits the network and fails in a plain test.
-  test("the theme pins the Material zoom transition on every platform", () {
+  test("the theme pins the slide + fade transition on every platform", () {
     for (final platform in TargetPlatform.values) {
       expect(
         AppTheme.pageTransitions.builders[platform],
-        isA<ZoomPageTransitionsBuilder>(),
-        reason: "no Material transition builder for $platform",
+        isA<SlideFadePageTransitionsBuilder>(),
+        reason: "no slide transition builder for $platform",
       );
     }
+  });
+
+  test("the slide transition runs for 300 ms", () {
+    const builder = SlideFadePageTransitionsBuilder();
+    expect(builder.transitionDuration, const Duration(milliseconds: 300));
   });
 
   test("routes are MaterialPages so MaterialPageRoute drives the motion", () {

@@ -6,6 +6,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "motion.dart";
 
 /// `.badge` — orange ribbon on photos (white variant = badge-outline).
 class PhotoBadge extends StatelessWidget {
@@ -123,53 +124,54 @@ class _CravingChipState extends State<CravingChip> {
   @override
   Widget build(BuildContext context) {
     final on = widget.selected;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Align(
-          // widthFactor/heightFactor make the chip hug its label. A
-          // Container with a non-null `alignment` on its own is greedy
-          // and stretches across the whole row - the owner portal's
-          // status filters rendered as full-width stacked bars because
-          // of it.
-          alignment: Alignment.center,
-          widthFactor: 1.0,
-          heightFactor: 1.0,
-          child: AnimatedContainer(
-            duration: Motion.fast,
-            // §4: ≥44 px tap targets — keep the pill look, raise the height.
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-            decoration: BoxDecoration(
-              color: on ? AppColors.brand : Colors.white,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              border: Border.all(
-                color: on
-                    ? AppColors.brand
-                    : (_hover ? AppColors.brandLine : AppColors.line),
-                width: 1.5,
-              ),
+    return PressScale(
+      onTap: widget.onTap,
+      selected: on,
+      pressScale: Motion.pressScale,
+      hoverScale: Motion.hoverScale,
+      onHoverChanged: (value) {
+        if (mounted) setState(() => _hover = value);
+      },
+      child: Align(
+        // widthFactor/heightFactor make the chip hug its label. A
+        // Container with a non-null `alignment` on its own is greedy
+        // and stretches across the whole row - the owner portal's
+        // status filters rendered as full-width stacked bars because
+        // of it.
+        alignment: Alignment.center,
+        widthFactor: 1.0,
+        heightFactor: 1.0,
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          // §4: ≥44 px tap targets — keep the pill look, raise the height.
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+          decoration: BoxDecoration(
+            color: on ? AppColors.brand : Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            border: Border.all(
+              color: on
+                  ? AppColors.brand
+                  : (_hover ? AppColors.brandLine : AppColors.line),
+              width: 1.5,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icon.isNotEmpty) ...[
-                  Text(widget.icon, style: const TextStyle(fontSize: 13.5)),
-                  const SizedBox(width: 8),
-                ],
-                Text(widget.label,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: on
-                          ? Colors.white
-                          : (_hover ? AppColors.brand : AppColors.inkSoft),
-                    )),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon.isNotEmpty) ...[
+                Text(widget.icon, style: const TextStyle(fontSize: 13.5)),
+                const SizedBox(width: 8),
               ],
-            ),
+              Text(widget.label,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: on
+                        ? Colors.white
+                        : (_hover ? AppColors.brand : AppColors.inkSoft),
+                  )),
+            ],
           ),
         ),
       ),

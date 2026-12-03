@@ -49,8 +49,8 @@ def _register_payload(**overrides):
         "zip_code": "8609",
         "email": "juan@cabago.ph",
         "username": "juan01",
-        "password": "Juan12345",
-        "confirm_password": "Juan12345",
+        "password": "Juan12345!",
+        "confirm_password": "Juan12345!",
         "phone": "09171234567",
         "cuisine_preference": "Filipino",
         "allergies": "peanuts, seafood",
@@ -178,7 +178,7 @@ def test_registration_creates_unverified_account_and_otp(client, seed, db):
         f"{API}/auth/login",
         json={
             "username": "juan01",
-            "password": "Juan12345",
+            "password": "Juan12345!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -213,7 +213,7 @@ def test_captcha_is_checked_on_the_server(client, seed):
         f"{API}/auth/login",
         json={
             "username": "customer@test.ph",
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": "wrong",
             "captcha_id": captcha_id,
         },
@@ -226,7 +226,7 @@ def test_captcha_is_checked_on_the_server(client, seed):
         f"{API}/auth/login",
         json={
             "username": "customer@test.ph",
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -276,7 +276,7 @@ def test_login_with_otp_creates_the_session(client, seed, db):
         f"{API}/auth/login",
         json={
             "username": "customer@test.ph",
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -327,7 +327,7 @@ def test_wrong_username_and_wrong_password_answer_the_same(client, seed):
         f"{API}/auth/login",
         json={
             "username": "nosuchuser",
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -346,8 +346,10 @@ def test_wrong_username_and_wrong_password_answer_the_same(client, seed):
     assert (
         wrong_user.json()["error"]["message"]
         == wrong_pass.json()["error"]["message"]
-        == "Invalid username or password."
+        == "Invalid username or password. You have 2 attempts remaining."
     )
+    # The count comes from the server, not the client.
+    assert wrong_pass.json()["error"]["errors"]["attempts_remaining"] == ["2"]
 
 
 def test_seeded_lockout_tiers(client, seed, db):
@@ -376,7 +378,7 @@ def test_seeded_lockout_tiers(client, seed, db):
         f"{API}/auth/login",
         json={
             "username": "customer@test.ph",
-            "password": "Password123",
+            "password": "Password123!",
             "captcha": code,
             "captcha_id": captcha_id,
         },
@@ -394,6 +396,24 @@ def test_seeded_lockout_tiers(client, seed, db):
     ]
     assert "LOCKOUT_TIER_1" in events
     assert "LOGIN_FAILED" in events
+
+
+def test_lockout_tier_steps_map_the_seeded_seconds():
+    """§8.3 - the ladder escalates at exactly 3 / 6 / 9 failures."""
+    from api.core.seed_values import (
+        LOCKOUT_TIER_1_SECONDS,
+        LOCKOUT_TIER_2_SECONDS,
+        LOCKOUT_TIER_3_SECONDS,
+    )
+    from api.services.lockout_service import _tier_for
+
+    assert _tier_for(3) == (1, LOCKOUT_TIER_1_SECONDS)   # 21 s
+    assert _tier_for(6) == (2, LOCKOUT_TIER_2_SECONDS)   # 42 s
+    assert _tier_for(9) == (3, LOCKOUT_TIER_3_SECONDS)   # 84 s
+    assert _tier_for(12) == (3, LOCKOUT_TIER_3_SECONDS)  # capped at tier 3
+    # In-between counts do not re-lock, so each round takes 3 fresh tries.
+    for n in (1, 2, 4, 5, 7, 8):
+        assert _tier_for(n) is None, n
 
 
 def test_ip_blocking_after_the_seeded_threshold(client, seed, db):
@@ -457,8 +477,8 @@ def test_forgot_password_then_change_password(client, seed, db):
         f"{API}/auth/change-password",
         json={
             "code": plain,
-            "password": "Password123",
-            "confirm_password": "Password123",
+            "password": "Password123!",
+            "confirm_password": "Password123!",
         },
     )
     assert response.status_code == 400
@@ -484,12 +504,27 @@ def test_forgot_password_then_change_password(client, seed, db):
         .order_by(OtpCode.created_at.desc())
     )
     plain = _plain_code("customer@test.ph", "Password_reset_code")
+
+    # A Medium password (here 9 characters) is refused - a reset must land
+    # on a Strong one.
     response = client.post(
         f"{API}/auth/change-password",
         json={
             "code": plain,
-            "password": "NewPass456",
-            "confirm_password": "NewPass456",
+            "password": "NewPass4!",
+            "confirm_password": "NewPass4!",
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "VALIDATION"
+    assert "stronger password" in response.json()["error"]["message"].lower()
+
+    response = client.post(
+        f"{API}/auth/change-password",
+        json={
+            "code": plain,
+            "password": "NewPass456!",
+            "confirm_password": "NewPass456!",
         },
     )
     assert response.status_code == 200, response.text
@@ -497,15 +532,15 @@ def test_forgot_password_then_change_password(client, seed, db):
 
     db.expire_all()
     user = db.scalar(select(User).where(User.email == "customer@test.ph"))
-    assert verify_password("NewPass456", user.password_hash)
+    assert verify_password("NewPass456!", user.password_hash)
 
     # The reset cannot be replayed.
     response = client.post(
         f"{API}/auth/change-password",
         json={
             "code": plain,
-            "password": "Another789",
-            "confirm_password": "Another789",
+            "password": "Another789!",
+            "confirm_password": "Another789!",
         },
     )
     assert response.status_code == 400
@@ -573,7 +608,34 @@ def test_admin_dashboard_is_read_only_and_logged(client, seed, db):
     ]
     assert "ADMIN_VIEWED_DASHBOARD" in events
 
-    # A normal user is refused.
+    # A normal user is refused, and the refusal is itself logged (§13.1).
     customer = auth(client, "customer@test.ph")
     response = client.get(f"{API}/admin/security/dashboard", headers=customer)
     assert response.status_code == 403
+
+    db.expire_all()
+    events = [
+        row.event_type
+        for row in db.scalars(select(ActivityLog)).all()
+    ]
+    assert "ADMIN_ACCESS_DENIED" in events
+
+
+def test_session_policy_reports_the_seeded_idle_timeout(client, seed):
+    """§8.4 - the client is told the idle timeout (or 0 when switched off)."""
+    from api.core.seed_values import (
+        IDLE_LOGOUT_ENABLED,
+        IDLE_TIMEOUT_MINUTES,
+        IDLE_WARNING_MINUTES,
+    )
+
+    response = client.get(f"{API}/auth/session-policy")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    if IDLE_LOGOUT_ENABLED:
+        assert body["idle_timeout_minutes"] == IDLE_TIMEOUT_MINUTES == 6
+        assert body["idle_warning_minutes"] == IDLE_WARNING_MINUTES == 5
+    else:
+        # Switch off: the client is told 0, which it reads as "no timeout".
+        assert body["idle_timeout_minutes"] == 0
+        assert body["idle_warning_minutes"] == 0

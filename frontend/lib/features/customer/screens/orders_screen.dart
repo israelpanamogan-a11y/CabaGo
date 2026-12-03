@@ -2,7 +2,7 @@
 /// empty/loading/error states → tapping a card opens the tracker.
 library;
 
-import "package:flutter/material.dart";
+import "package:flutter/material.dart" hide Page;
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 
@@ -14,6 +14,7 @@ import "../../../core/utils/order_status.dart";
 import "../../../features/cart/cart_providers.dart";
 import "../../../features/orders/orders_providers.dart";
 import "../../shared/widgets/cabago_button.dart";
+import "../../shared/widgets/motion.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
@@ -105,29 +106,40 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
           final copy = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text("MY ORDERS",
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
-                      color: AppColors.brand)),
+              const RevealFade(
+                child: Text("MY ORDERS",
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                        color: AppColors.brand)),
+              ),
               const SizedBox(height: 8),
-              const Text("Where all the good receipts live",
-                  style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.025,
-                      height: 1.15)),
+              const RevealFade(
+                delay: Duration(milliseconds: 70),
+                child: Text("Where all the good receipts live",
+                    style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.025,
+                        height: 1.15)),
+              ),
               const SizedBox(height: 6),
-              const Text(
-                "Every order you place shows up here — receipt and all.",
-                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+              const RevealFade(
+                delay: Duration(milliseconds: 140),
+                child: Text(
+                  "Every order you place shows up here — receipt and all.",
+                  style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                ),
               ),
             ],
           );
-          final action = CabagoButton(
-            label: "Find something tasty",
-            onPressed: () => context.go("/dashboard"),
+          final action = RevealFade(
+            delay: const Duration(milliseconds: 300),
+            child: CabagoButton(
+              label: "Find something tasty",
+              onPressed: () => context.go("/dashboard"),
+            ),
           );
           if (!inline) {
             return Column(
@@ -164,18 +176,22 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
                 label: label,
                 icon: "",
                 selected: filter == key,
-                onTap: () => ref.read(ordersFilterProvider.notifier).state = key,
+                onTap: () =>
+                    ref.read(ordersFilterProvider.notifier).state = key,
               ),
           ],
         ),
         const SizedBox(height: 20),
-        orders.when(
-          loading: () => const Shimmer(child: ListRowsSkeleton(rows: 4)),
-          error: (e, _) => ErrorView(
-            error: e,
+        AnimatedResults<Page<OrderModel>>(
+          value: orders,
+          filtersKey: filter ?? "all",
+          firstLoad: (context) =>
+              const Shimmer(child: ListRowsSkeleton(rows: 4)),
+          errorBuilder: (context, error) => ErrorView(
+            error: error,
             onRetry: () => ref.read(ordersProvider.notifier).refresh(),
           ),
-          data: (page) {
+          builder: (context, page) {
             if (page.items.isEmpty) {
               return EmptyView(
                 icon: Icons.receipt_long_rounded,
@@ -197,12 +213,16 @@ class _OrdersBodyState extends ConsumerState<_OrdersBody> {
                       onReorder: () => _reorder(reorderable),
                     ),
                   ),
-                for (final order in page.items)
+                for (var i = 0; i < page.items.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _OrderCard(
-                      order: order,
-                      onReorder: () => _reorder(order),
+                    child: StaggeredItem(
+                      index: i,
+                      replayKey: "orders:${filter ?? "all"}-$i",
+                      child: _OrderCard(
+                        order: page.items[i],
+                        onReorder: () => _reorder(page.items[i]),
+                      ),
                     ),
                   ),
                 if (page.page < page.pages)
@@ -260,16 +280,16 @@ class _ReorderBand extends StatelessWidget {
                 const Text("I had that yesterday, get it again",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    style:
+                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
                 Text(
                   "Order #${order.id} from ${order.restaurantName} · "
                   "${order.itemSummary}",
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.inkSoft),
+                  style:
+                      const TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
                 ),
               ],
             ),
@@ -316,8 +336,8 @@ class _OrderCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.card),
-            border: Border.all(
-                color: live ? AppColors.brandLine : AppColors.line),
+            border:
+                Border.all(color: live ? AppColors.brandLine : AppColors.line),
           ),
           child: LayoutBuilder(builder: (context, box) {
             final wide = box.maxWidth > 520;
@@ -345,8 +365,8 @@ class _OrderCard extends StatelessWidget {
                   "${order.itemSummary} · ${formatRelative(order.placedAt)}",
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.muted),
+                  style:
+                      const TextStyle(fontSize: 12.5, color: AppColors.muted),
                 ),
               ],
             );

@@ -15,6 +15,15 @@ import "package:cabago_app/core/network/api_client.dart";
 
 String? _mockUserJson;
 
+/// Reads the six OTP cells (keyed otp-cell-0..5) as one string.
+String _otpCode(WidgetTester tester) => [
+      for (var i = 0; i < 6; i++)
+        tester
+            .widget<TextField>(find.byKey(ValueKey("otp-cell-$i")))
+            .controller!
+            .text,
+    ].join();
+
 class _Canned {
   const _Canned(this.body, {this.statusCode = 200});
   final Object body;
@@ -29,8 +38,7 @@ class FakeAdapter implements HttpClientAdapter {
   /// that made log-in impossible in a browser).
   bool hideCaptchaId = false;
 
-  void can(String method, String path, Object body,
-      {int statusCode = 200}) {
+  void can(String method, String path, Object body, {int statusCode = 200}) {
     _canned["$method $path"] = _Canned(body, statusCode: statusCode);
   }
 
@@ -59,13 +67,17 @@ class FakeAdapter implements HttpClientAdapter {
       if (options.method == "GET") {
         return ResponseBody.fromBytes(
             utf8.encode(jsonEncode({"items": []})), 200,
-            headers: {"content-type": ["application/json"]});
+            headers: {
+              "content-type": ["application/json"]
+            });
       }
       throw StateError("No canned response for ${options.path}");
     }
     return ResponseBody.fromBytes(
         utf8.encode(jsonEncode(entry.body)), entry.statusCode,
-        headers: {"content-type": ["application/json"]});
+        headers: {
+          "content-type": ["application/json"]
+        });
   }
 
   @override
@@ -180,15 +192,14 @@ void main() {
     expect(find.text("123456"), findsOneWidget);
     expect(find.text("Use this code"), findsOneWidget);
 
-    // "Use this code" fills the field.
+    // "Use this code" fills the six cells.
     await tester.tap(find.text("Use this code"));
     await tester.pumpAndSettle();
-    final otpField = tester.widget<TextField>(
-        find.widgetWithText(TextField, "000000"));
-    expect(otpField.controller?.text, "123456");
+    expect(_otpCode(tester), "123456");
 
-    await tester.enterText(
-        find.widgetWithText(TextField, "000000"), "123456");
+    // Typing the code across the cells works too.
+    await tester.enterText(find.byKey(const ValueKey("otp-cell-0")), "123456");
+    expect(_otpCode(tester), "123456");
     await tester.tap(find.text("Verify and sign in"));
     await tester.pumpAndSettle();
 
@@ -323,7 +334,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets("registration screen sends every core and system field",      (WidgetTester tester) async {
+  testWidgets("registration is a wizard: each section appears on Next",
+      (WidgetTester tester) async {
     final fake = FakeAdapter();
     ApiClient.instance.dio.httpClientAdapter = fake;
     ApiClient.instance.dio.transformer = SyncTransformer();
@@ -331,18 +343,24 @@ void main() {
       "questions": [
         {"number": 5, "question": "What street did you live on in Grade 1?"},
         {"number": 8, "question": "What dish did you cook for the first time?"},
-        {"number": 2, "question": "Who was your best friend in elementary school?"},
+        {
+          "number": 2,
+          "question": "Who was your best friend in elementary school?"
+        },
       ]
     });
-    fake.can("POST", "/auth/register", {
-      "user": {"id": 9, "full_name": "Juan", "role": "customer"},
-      "verification_required": true,
-    }, statusCode: 201);
+    fake.can(
+        "POST",
+        "/auth/register",
+        {
+          "user": {"id": 9, "full_name": "Juan", "role": "customer"},
+          "verification_required": true,
+        },
+        statusCode: 201);
 
     final container = ProviderContainer();
     final router = container.read(routerProvider);
-    // The registration form is very tall - fit it in the viewport.
-    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.physicalSize = const Size(1400, 2200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -361,32 +379,70 @@ void main() {
     router.go("/register");
     await tester.pumpAndSettle();
 
-    // The core fields are on the form.
+    Future<void> fill(String hint, String value) async {
+      await tester.enterText(find.widgetWithText(TextFormField, hint), value);
+      await tester.pump();
+    }
+
+    Future<void> next() async {
+      await tester.tap(find.text("Next"));
+      await tester.pumpAndSettle();
+    }
+
+    // Step 1 - Your details. The address must not be visible yet.
+    expect(find.text("STEP 1 OF 6"), findsOneWidget);
     expect(find.text("ID Number"), findsOneWidget);
     expect(find.text("First Name"), findsOneWidget);
     expect(find.text("Family Name"), findsOneWidget);
     expect(find.text("Birthdate"), findsOneWidget);
+    expect(find.text("Purok / Street"), findsNothing);
+
+    await fill("xxxx-xxxx", "2023-0147");
+    await fill("Juan", "Juan");
+    await fill("Dela Cruz", "Dela Cruz");
+    await fill("YYYY-MM-DD", "2000-01-01");
+    await next();
+
+    // Step 2 - Where we deliver.
+    expect(find.text("STEP 2 OF 6"), findsOneWidget);
     expect(find.text("Purok / Street"), findsOneWidget);
-    expect(find.text("Barangay"), findsOneWidget);
-    expect(find.text("Municipality / City"), findsOneWidget);
-    expect(find.text("Province"), findsOneWidget);
-    expect(find.text("Country"), findsOneWidget);
-    expect(find.text("ZIP Code"), findsOneWidget);
+    await fill("e.g. P1", "12 Rizal Street");
+    await fill("e.g. Poblacion 2", "Poblacion 2");
+    await fill("8609", "8609");
+    await next();
+
+    // Step 3 - Your sign-in details.
+    expect(find.text("STEP 3 OF 6"), findsOneWidget);
     expect(find.text("Email"), findsOneWidget);
-    expect(find.text("Username"), findsOneWidget);
+    await fill("you@cabago.ph", "juan@example.com");
+    await fill("6 to 20 characters, letters and digits", "juandc01");
+    await fill("At least 8 characters", "Password123!");
+    await fill("Type it again", "Password123!");
+    await next();
+
+    // Step 4 - Food delivery details.
+    expect(find.text("STEP 4 OF 6"), findsOneWidget);
     expect(find.text("Contact Number"), findsOneWidget);
-    expect(find.text("Cuisine Preference"), findsOneWidget);
-    expect(find.textContaining("Allergies / Restrictions"), findsOneWidget);
-    expect(find.textContaining("Delivery Landmark"), findsOneWidget);
-    // The three seeded questions and the privacy consent.
-    expect(find.text("What street did you live on in Grade 1?"), findsOneWidget);
+    await fill("0917 123 4567", "09171234567");
+    await next();
+
+    // Step 5 - Security questions.
+    expect(find.text("STEP 5 OF 6"), findsOneWidget);
     expect(
-        find.text("What dish did you cook for the first time?"), findsOneWidget);
-    expect(
-        find.text("Who was your best friend in elementary school?"),
-        findsOneWidget);
+        find.text("What street did you live on in Grade 1?"), findsOneWidget);
+    const answers = ["Rizal Street", "Sinigang", "Maria Santos"];
+    final answerFields = find.byType(TextFormField);
+    for (var i = 0; i < answers.length; i++) {
+      await tester.enterText(answerFields.at(i), answers[i]);
+      await tester.pump();
+    }
+    await next();
+
+    // Step 6 - Privacy consent + create.
+    expect(find.text("STEP 6 OF 6"), findsOneWidget);
     expect(
         find.textContaining("I have read the Privacy Notice"), findsOneWidget);
+    expect(find.text("Create account"), findsOneWidget);
 
     container.dispose();
     await tester.pump(const Duration(seconds: 1));

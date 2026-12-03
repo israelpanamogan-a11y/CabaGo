@@ -166,11 +166,11 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 
 ### ✅ **4.8 OTP Expiry**
 
-**Requirement:** Codes expire after configured time (default: 5 minutes, test: 1 minute).
+**Requirement:** Codes expire after the configured time (this build: 4 minutes).
 
 **Test Procedure:**
 1. [ ] Login, get OTP code
-2. [ ] Wait 61 seconds (past expiry)
+2. [ ] Wait past the 4-minute expiry
 3. [ ] Try to use the code
 4. [ ] **Expected:** "Code expired"
 5. [ ] Frontend shows: "That code has expired - send a new one."

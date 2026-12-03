@@ -19,12 +19,11 @@ import "portal_shell.dart";
 // Brand
 // ---------------------------------------------------------------------
 
-/// `.brand` — gradient scooter badge + "CabaGo" with orange "Go".
+/// `.brand` — the CabaGo rider logo + the two-tone "CabaGo" wordmark.
 ///
-/// Mirrors the CabaGo app icon: orange→red diagonal gradient squircle with a
-/// white delivery rider (scooter + box). The horizontal nav lockup keeps the
-/// two-tone wordmark (ink/white + orange) so it stays readable on cream and
-/// dark surfaces; the badge itself matches the app-icon gradient.
+/// The badge is the supplied green delivery-rider artwork, clipped to a
+/// rounded squircle so it reads as an app icon on cream and dark surfaces.
+/// The wordmark keeps its ink/white + orange treatment for contrast.
 class BrandMark extends StatelessWidget {
   const BrandMark({
     super.key,
@@ -36,16 +35,6 @@ class BrandMark extends StatelessWidget {
   final VoidCallback? onTap;
   final bool light;
   final double fontSize;
-
-  static const LinearGradient _badgeGradient = LinearGradient(
-    begin: Alignment.topRight,
-    end: Alignment.bottomLeft,
-    colors: [
-      Color(0xFF8B0E1A),
-      Color(0xFFD92B00),
-      Color(0xFFFF7A1A),
-    ],
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -63,43 +52,43 @@ class BrandMark extends StatelessWidget {
               Container(
                 width: badgeSize,
                 height: badgeSize,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  gradient: _badgeGradient,
-                  borderRadius:
-                      BorderRadius.circular(badgeSize * 0.28),
-                  boxShadow: const [
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(badgeSize * 0.28),
+                  border: Border.all(color: AppColors.line, width: 1),
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x33D92B00),
-                      offset: Offset(0, 2),
+                      color: Colors.black.withValues(alpha: .12),
+                      offset: const Offset(0, 2),
                       blurRadius: 8,
                     ),
                   ],
                 ),
-                child: Center(
-                  child: Icon(
-                    Icons.delivery_dining_rounded,
-                    size: badgeSize * 0.64,
-                    color: Colors.white,
-                  ),
+                child: Image.asset(
+                  "assets/images/cabago_logo.png",
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.high,
+                  excludeFromSemantics: true,
                 ),
               ),
               SizedBox(width: badgeSize * 0.26),
               Text.rich(
                 TextSpan(children: [
                   TextSpan(
-                    text: "Caba",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.02,
-                        color: light ? Colors.white : AppColors.ink)),
+                      text: "Caba",
+                      style: GoogleFonts.plusJakartaSans(
+                          fontSize: fontSize,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.02,
+                          color: light ? Colors.white : AppColors.ink)),
                   TextSpan(
-                    text: "Go",
-                    style: GoogleFonts.plusJakartaSans(
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.02,
-                        color: AppColors.brand)),
+                      text: "Go",
+                      style: GoogleFonts.plusJakartaSans(
+                          fontSize: fontSize,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.02,
+                          color: AppColors.brand)),
                 ]),
               ),
             ],
@@ -151,8 +140,7 @@ class SectionHeader extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(subtitle!,
                       style: TextStyle(
-                          fontSize: compact ? 13 : 14,
-                          color: AppColors.muted)),
+                          fontSize: compact ? 13 : 14, color: AppColors.muted)),
                 ],
               ],
             ),
@@ -186,8 +174,7 @@ class SectionAction extends StatelessWidget {
                   color: AppColors.brand)),
           const TextSpan(
               text: " →",
-              style:
-                  TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         ]),
       ),
     );
@@ -246,7 +233,9 @@ class PromoBar extends StatelessWidget {
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: Colors.white)),
-            const TextSpan(text: " →", style: TextStyle(fontSize: 12.5, color: Colors.white)),
+            const TextSpan(
+                text: " →",
+                style: TextStyle(fontSize: 12.5, color: Colors.white)),
           ]),
           textAlign: TextAlign.center,
         ),
@@ -272,8 +261,8 @@ class SiteHeader extends StatelessWidget {
           // link moves into the page body and the padding tightens up.
           final narrow = box.maxWidth < 480;
           return Padding(
-            padding: EdgeInsets.fromLTRB(
-                narrow ? 16 : 28, 16, narrow ? 16 : 28, 16),
+            padding:
+                EdgeInsets.fromLTRB(narrow ? 16 : 28, 16, narrow ? 16 : 28, 16),
             child: Row(
               children: [
                 Expanded(
@@ -331,9 +320,24 @@ class StepsRow extends StatelessWidget {
   const StepsRow({super.key});
 
   static const _steps = [
-    ("🧭", "1", "Find your craving", "Search healthy bowls, late-night burgers, or a Plazza classic. Filter by how hungry you are."),
-    ("🛒", "2", "Fill your basket", "Stack the basket, drop a promo code, tell the kitchen anything in the note. COD keeps it simple."),
-    ("🛵", "3", "Track to your door", "From 'kitchen accepted' to a moped outside your gate — follow every step until lunch lands."),
+    (
+      "🧭",
+      "1",
+      "Find your craving",
+      "Search healthy bowls, late-night burgers, or a Plazza classic. Filter by how hungry you are."
+    ),
+    (
+      "🛒",
+      "2",
+      "Fill your basket",
+      "Stack the basket, drop a promo code, tell the kitchen anything in the note. COD keeps it simple."
+    ),
+    (
+      "🛵",
+      "3",
+      "Track to your door",
+      "From 'kitchen accepted' to a moped outside your gate — follow every step until lunch lands."
+    ),
   ];
 
   @override
@@ -363,7 +367,10 @@ class StepsRow extends StatelessWidget {
 
 class _Step extends StatelessWidget {
   const _Step(
-      {required this.icon, required this.num, required this.title, required this.body});
+      {required this.icon,
+      required this.num,
+      required this.title,
+      required this.body});
 
   final String icon;
   final String num;
@@ -435,14 +442,19 @@ class _StepNumber extends StatelessWidget {
       alignment: Alignment.center,
       child: Text(label,
           style: GoogleFonts.plusJakartaSans(
-              fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: Colors.white)),
     );
   }
 }
 
 /// `.cta` — orange band with white copy ("Hungry Yet? Delivery's Close.").
 class CtaBand extends StatelessWidget {
-  const CtaBand({super.key, required this.onCta, this.ctaLabel = "Order something tasty"});
+  const CtaBand(
+      {super.key,
+      required this.onCta,
+      this.ctaLabel = "Order something tasty"});
 
   final VoidCallback onCta;
   final String ctaLabel;
@@ -461,9 +473,11 @@ class CtaBand extends StatelessWidget {
               // when the hero band's parent is very narrow.
               maxWidth: (box.maxWidth * 0.36).clamp(220, double.infinity)),
           decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [Color(0xFFE05A2B), Color(0xFFF8D9C7)]),
+            gradient:
+                LinearGradient(colors: [Color(0xFFE05A2B), Color(0xFFF8D9C7)]),
           ),
-          child: const Center(child: Text("🍟", style: TextStyle(fontSize: 48))),
+          child:
+              const Center(child: Text("🍟", style: TextStyle(fontSize: 48))),
         ),
       );
       final copy = Padding(
@@ -494,7 +508,10 @@ class CtaBand extends StatelessWidget {
                   height: 1.55),
             ),
             const SizedBox(height: 26),
-            CabagoButton(label: ctaLabel, style: CabagoButtonStyle.white, onPressed: onCta),
+            CabagoButton(
+                label: ctaLabel,
+                style: CabagoButtonStyle.white,
+                onPressed: onCta),
           ],
         ),
       );
@@ -612,22 +629,32 @@ class DarkFooter extends StatelessWidget {
             children: [
               Expanded(
                   flex: 3,
-                  child: col("CabaGo", const ["Discover", "Restaurants", "How it works"], brandTitled: true)),
-              Expanded(flex: 1, child: col("City", const ["Cabadbaran", "Areas we deliver", "Rider perks"])),
-              Expanded(flex: 1, child: col("Support", const ["Help center", "Order issues", "Contact"])),
-              Expanded(flex: 1, child: col("Legal", const ["Terms", "Privacy", "Cookies"])),
+                  child: col("CabaGo",
+                      const ["Discover", "Restaurants", "How it works"],
+                      brandTitled: true)),
+              Expanded(
+                  flex: 1,
+                  child: col("City",
+                      const ["Cabadbaran", "Areas we deliver", "Rider perks"])),
+              Expanded(
+                  flex: 1,
+                  child: col("Support",
+                      const ["Help center", "Order issues", "Contact"])),
+              Expanded(
+                  flex: 1,
+                  child: col("Legal", const ["Terms", "Privacy", "Cookies"])),
             ],
           ),
           Container(
             margin: const EdgeInsets.only(top: 40),
             padding: const EdgeInsets.only(top: 24),
             decoration: const BoxDecoration(
-                border: Border(
-                    top: BorderSide(color: Color(0x14FFFFFF)))),
+                border: Border(top: BorderSide(color: Color(0x14FFFFFF)))),
             child: Row(
               children: [
                 Expanded(
-                    child: Text("© 2026 CabaGo — Cabadbaran City, Agusan del Norte.",
+                    child: Text(
+                        "© 2026 CabaGo — Cabadbaran City, Agusan del Norte.",
                         style: GoogleFonts.plusJakartaSans(
                             fontSize: 12.5, color: AppColors.darkText))),
                 const Spacer(),
@@ -707,7 +734,8 @@ class AuthShell extends StatelessWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
                         decoration: const BoxDecoration(
-                          gradient: LinearGradient(colors: AppColors.photoFallback),
+                          gradient:
+                              LinearGradient(colors: AppColors.photoFallback),
                         ),
                       ),
                     ),
@@ -775,17 +803,16 @@ class AuthShell extends StatelessWidget {
 // Dashboard shell — sidebar + main + (optional) basket column
 // ---------------------------------------------------------------------
 
-
-/// Shared tab transition: the Material page transition's motion, applied to
-/// content instead of a route.
+/// Shared tab transition: the route slide + fade, applied to content instead
+/// of a route.
 ///
 /// Sidebar tabs inside a persistent shell (`StatefulShellRoute`) are not
 /// route pushes, so there is no `MaterialPageRoute` to animate them - but
-/// they should still feel like one. This reproduces the zoom page
-/// transition (`ZoomPageTransitionsBuilder`): on every tab change the
-/// content fades in while scaling from 94% to full size. Only the content
-/// moves; the sidebar, top bar and bottom nav stay put. Instant when
-/// reduced motion is on.
+/// they should still feel like one. This reproduces
+/// [SlideFadePageTransitionsBuilder]: on every tab change the content fades
+/// in while sliding 1.5% of its width from the right over 300 ms. Only the
+/// content moves; the sidebar, top bar and bottom nav stay put. Instant
+/// when reduced motion is on.
 ///
 /// The child is animated *in place* - its element is never moved to a new
 /// parent. An earlier version cross-faded the outgoing and incoming tabs
@@ -796,8 +823,8 @@ class AuthShell extends StatelessWidget {
 /// resulting reparent corrupted the render tree and flooded the console
 /// with layout errors - the app appeared to hang on a tab switch (e.g.
 /// after tracking an order and tapping back).
-class TabZoomFade extends StatefulWidget {
-  const TabZoomFade({
+class TabSlideFade extends StatefulWidget {
+  const TabSlideFade({
     super.key,
     required this.tabKey,
     required this.child,
@@ -806,19 +833,18 @@ class TabZoomFade extends StatefulWidget {
   final String tabKey;
   final Widget child;
 
-  /// The zoom page transition's scale: 0.85 in Flutter's own builder. A
-  /// gentler 0.94 reads better for a full-height page swap.
-  static const double _scaleFrom = 0.94;
+  /// 1.5% of the content width: a hint of travel, not a full page push.
+  static const Offset _from = Offset(0.015, 0);
 
   @override
-  State<TabZoomFade> createState() => _TabZoomFadeState();
+  State<TabSlideFade> createState() => _TabSlideFadeState();
 }
 
-class _TabZoomFadeState extends State<TabZoomFade>
+class _TabSlideFadeState extends State<TabSlideFade>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _opacity;
-  late final Animation<double> _scale;
+  late final Animation<Offset> _slide;
 
   @override
   void initState() {
@@ -827,25 +853,25 @@ class _TabZoomFadeState extends State<TabZoomFade>
     // animation (matching the shell's initial state).
     _controller = AnimationController(
       vsync: this,
-      duration: Motion.base,
+      duration: Motion.navSlide,
       value: 1,
     );
     _opacity = _controller.drive(CurveTween(curve: Motion.baseCurve));
-    _scale = _controller.drive(
-      Tween<double>(begin: TabZoomFade._scaleFrom, end: 1)
+    _slide = _controller.drive(
+      Tween<Offset>(begin: TabSlideFade._from, end: Offset.zero)
           .chain(CurveTween(curve: Motion.baseCurve)),
     );
   }
 
   @override
-  void didUpdateWidget(TabZoomFade oldWidget) {
+  void didUpdateWidget(TabSlideFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tabKey == widget.tabKey) return;
-    // Replay the zoom + fade on every tab change. The child keeps its
+    // Replay the slide + fade on every tab change. The child keeps its
     // element, so this never reparents it. Reduced motion collapses the
     // replay to an instant cut.
     _controller.duration =
-        MotionPrefs.gate(context) ? Duration.zero : Motion.base;
+        MotionPrefs.gate(context) ? Duration.zero : Motion.navSlide;
     _controller.forward(from: 0);
   }
 
@@ -859,7 +885,62 @@ class _TabZoomFadeState extends State<TabZoomFade>
   Widget build(BuildContext context) {
     return FadeTransition(
       opacity: _opacity,
-      child: ScaleTransition(scale: _scale, child: widget.child),
+      child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}
+
+/// Wizard-step transition: a short slide + fade, replayed in place when
+/// [stepKey] changes. The child keeps its element (no AnimatedSwitcher), so
+/// form fields and their controllers are never duplicated.
+class StepTransition extends StatefulWidget {
+  const StepTransition({super.key, required this.stepKey, required this.child});
+
+  final Object stepKey;
+  final Widget child;
+
+  @override
+  State<StepTransition> createState() => _StepTransitionState();
+}
+
+class _StepTransitionState extends State<StepTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _opacity;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller =
+        AnimationController(vsync: this, duration: Motion.navSlide, value: 1);
+    _opacity = _controller.drive(CurveTween(curve: Motion.baseCurve));
+    _slide = _controller.drive(
+      Tween<Offset>(begin: const Offset(0.015, 0), end: Offset.zero)
+          .chain(CurveTween(curve: Motion.baseCurve)),
+    );
+  }
+
+  @override
+  void didUpdateWidget(StepTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stepKey == widget.stepKey) return;
+    _controller.duration =
+        MotionPrefs.gate(context) ? Duration.zero : Motion.navSlide;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: SlideTransition(position: _slide, child: widget.child),
     );
   }
 }
@@ -908,6 +989,7 @@ class DashShell extends StatefulWidget {
 
 class _DashShellState extends State<DashShell> {
   final _searchCtl = TextEditingController();
+  final _scroll = ScrollController();
   String _query = "";
 
   /// The page name shown after the breadcrumb arrow.
@@ -918,8 +1000,23 @@ class _DashShellState extends State<DashShell> {
   };
 
   @override
+  void didUpdateWidget(DashShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A section tap should start at the top of the new tab, not halfway
+    // down the previous one. Glide there while the content fades in.
+    if (oldWidget.current != widget.current && _scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: MotionPrefs.gate(context) ? Duration.zero : Motion.base,
+        curve: Motion.smooth,
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -944,11 +1041,11 @@ class _DashShellState extends State<DashShell> {
         final rawContent = widget.children[widget.current]?.builder(context) ??
             const SizedBox.shrink();
 
-        // Tab content transition (see TabZoomFade): the rail/top bar stay
+        // Tab content transition (see TabSlideFade): the rail/top bar stay
         // put; only the content column animates, with the same zoom + fade
         // the Material page transition uses. Instant under reduced motion.
         final animatedContent =
-            TabZoomFade(tabKey: widget.current, child: rawContent);
+            TabSlideFade(tabKey: widget.current, child: rawContent);
 
         if (!wide) {
           // Tablet/mobile: no rail. The top bar stays (it is the only thing
@@ -959,6 +1056,7 @@ class _DashShellState extends State<DashShell> {
               _topBar(),
               Expanded(
                 child: SingleChildScrollView(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
                   child: animatedContent,
                 ),
@@ -1051,10 +1149,12 @@ class _DashShellState extends State<DashShell> {
                       children: [
                         Expanded(
                           child: SingleChildScrollView(
+                            controller: _scroll,
                             padding: const EdgeInsets.fromLTRB(34, 26, 34, 60),
                             child: Center(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 900),
+                                constraints:
+                                    const BoxConstraints(maxWidth: 900),
                                 child: animatedContent,
                               ),
                             ),
@@ -1062,8 +1162,7 @@ class _DashShellState extends State<DashShell> {
                         ),
                         if (widget.basket != null)
                           Padding(
-                            padding:
-                                const EdgeInsets.fromLTRB(0, 22, 22, 22),
+                            padding: const EdgeInsets.fromLTRB(0, 22, 22, 22),
                             child: SizedBox(
                               width: 330,
                               child: widget.basket!,
@@ -1164,6 +1263,9 @@ class _DashShellState extends State<DashShell> {
   }
 
   Widget _bottomNav(BuildContext context) {
+    // Gentle, implicit selection change. Reduced motion makes the nav snap
+    // like everything else in the app.
+    final navDuration = MotionPrefs.gate(context) ? Duration.zero : Motion.base;
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1183,25 +1285,55 @@ class _DashShellState extends State<DashShell> {
                 child: InkWell(
                   onTap: () => widget.onNavigate(e.key),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(e.value.icon,
-                            size: 20,
-                            color: e.key == widget.current
-                                ? AppColors.brand
-                                : AppColors.muted),
-                        const SizedBox(height: 4),
-                        Text(e.value.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: e.key == widget.current
-                                    ? AppColors.brand
-                                    : AppColors.muted)),
+                        // Little brand tab over the active item: it grows
+                        // out of the middle instead of just switching on.
+                        AnimatedContainer(
+                          duration: navDuration,
+                          curve: Motion.smooth,
+                          width: e.key == widget.current ? 18 : 0,
+                          height: 3,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.brand,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                        ),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                              begin: e.key == widget.current ? 1 : 0,
+                              end: e.key == widget.current ? 1 : 0),
+                          duration: navDuration,
+                          curve: Motion.smooth,
+                          builder: (context, t, _) {
+                            final color = Color.lerp(
+                                AppColors.muted, AppColors.brand, t)!;
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Transform.scale(
+                                  scale: 1 + .08 * t,
+                                  child: Icon(e.value.icon,
+                                      size: 20, color: color),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(e.value.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.lerp(
+                                            FontWeight.w600,
+                                            FontWeight.w800,
+                                            t),
+                                        color: color)),
+                              ],
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ),
@@ -1228,7 +1360,6 @@ class DashEntry {
   final WidgetBuilder builder;
   final int? badgeCount;
 }
-
 
 /// `.support-fab` — white rounded bubble bottom-right.
 class SupportFab extends StatefulWidget {
@@ -1280,7 +1411,8 @@ class _SupportFabState extends State<SupportFab> {
         const Positioned(
           top: 6,
           right: 8,
-          child: Text("×", style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          child:
+              Text("×", style: TextStyle(color: AppColors.muted, fontSize: 12)),
         ),
       ]),
     );

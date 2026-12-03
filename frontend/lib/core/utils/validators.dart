@@ -6,15 +6,29 @@
 ///  - address: purok/street, barangay, city, province,
 ///    country, ZIP code                                      (§4.7)
 ///  - email format, username 6-20 characters                (§4.8, §4.9)
-///  - password: 8+ characters with a letter and a number,
-///    plus a Weak / Medium / Strong meter                    (§4.9)
+///  - password: 8-64 characters with an uppercase letter, a lowercase
+///    letter, a number and a special character, plus a Weak / Medium /
+///    Strong meter and a live requirement checklist      (§4.9)
 ///  - PH mobile: 09XXXXXXXXX / +639XXXXXXXXX                (§4.2)
+/// One password rule and whether the current value already satisfies it.
+/// The UI renders this list as a live checklist; the validator uses the
+/// same list, so the checklist and the error message can never disagree.
+class PasswordRule {
+  const PasswordRule(this.label, this.met);
+
+  final String label;
+  final bool met;
+}
+
 class Validators {
-  static final _emailRe =
-      RegExp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$");
-  static final _phoneRe =
-      RegExp(r"^(?:09\d{9}|\+639\d{9})$");
+  static final _emailRe = RegExp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+  static final _phoneRe = RegExp(r"^(?:09\d{9}|\+639\d{9})$");
   static final _hasNumber = RegExp(r"\d");
+  static final _hasUpper = RegExp(r"[A-Z]");
+  static final _hasLower = RegExp(r"[a-z]");
+  // A space is allowed in a password but never counts as the required
+  // special character (mirrors PASSWORD_SPECIAL_RE on the server).
+  static final _hasSpecial = RegExp(r"[^A-Za-z0-9\s]");
   static final _lettersRe = RegExp("[A-Za-zÀ-ž]");
   static final _idNumberRe = RegExp(r"^\d{4}-\d{4}$");
   static final _usernameRe = RegExp(r"^[A-Za-z][A-Za-z0-9]*$");
@@ -80,8 +94,7 @@ class Validators {
     return null;
   }
 
-  static String _titleCase(String value) =>
-      value.split(" ").map((word) {
+  static String _titleCase(String value) => value.split(" ").map((word) {
         if (word.isEmpty) return word;
         return word[0].toUpperCase() + word.substring(1).toLowerCase();
       }).join(" ");
@@ -128,8 +141,7 @@ class Validators {
   static String? username(String? v) {
     final value = (v ?? "").trim();
     if (value.isEmpty) return "Username is required.";
-    if (value.length < minUsernameLength ||
-        value.length > maxUsernameLength) {
+    if (value.length < minUsernameLength || value.length > maxUsernameLength) {
       return "Username must be $minUsernameLength to $maxUsernameLength characters.";
     }
     if (!_usernameRe.hasMatch(value)) {
@@ -138,37 +150,71 @@ class Validators {
     return null;
   }
 
+  /// The shared password policy as a checklist.
+  ///
+  /// Registration, password reset and in-app changes all render this same
+  /// list and validate against it, so the rules cannot drift between
+  /// screens or between the client and the server.
+  static List<PasswordRule> passwordRules(String? v) {
+    final value = v ?? "";
+    return [
+      PasswordRule(
+        "At least $minPasswordLength characters",
+        value.length >= minPasswordLength && value.length <= maxPasswordLength,
+      ),
+      PasswordRule("An uppercase letter (A-Z)", _hasUpper.hasMatch(value)),
+      PasswordRule("A lowercase letter (a-z)", _hasLower.hasMatch(value)),
+      PasswordRule("A number (0-9)", _hasNumber.hasMatch(value)),
+      PasswordRule("A special character (e.g. ! @ # \$ % & *)",
+          _hasSpecial.hasMatch(value)),
+    ];
+  }
+
   static String? password(String? v) {
     final value = v ?? "";
     if (value.isEmpty) return "Password is required.";
-    if (value.length < minPasswordLength) {
-      return "Use at least $minPasswordLength characters.";
-    }
     if (value.length > maxPasswordLength) {
       return "Use at most $maxPasswordLength characters.";
     }
-    if (!_lettersRe.hasMatch(value)) return "Include at least one letter.";
-    if (!_hasNumber.hasMatch(value)) return "Include at least one number.";
-    if (passwordStrength(value) == "Weak") {
-      return "Password is too weak - add more characters.";
+    if (value.length < minPasswordLength) {
+      return "Use at least $minPasswordLength characters.";
     }
-    return null;
+
+    final unmet = passwordRules(value).where((rule) => !rule.met).toList();
+    if (unmet.isEmpty) return null;
+
+    final labels = unmet.map((rule) => _lowerFirst(rule.label)).toList();
+    return "Password must include ${_joinWithAnd(labels)}.";
   }
 
-  /// Weak / Medium / Strong (handout §4.9).
+  static String _lowerFirst(String text) =>
+      text.isEmpty ? text : text[0].toLowerCase() + text.substring(1);
+
+  static String _joinWithAnd(List<String> parts) {
+    if (parts.isEmpty) return "";
+    if (parts.length == 1) return parts.first;
+    if (parts.length == 2) return "${parts[0]} and ${parts[1]}";
+    return "${parts.sublist(0, parts.length - 1).join(", ")}, and ${parts.last}";
+  }
+
+  /// Weak / Medium / Strong, using the same rules as the policy.
   static String passwordStrength(String? v) {
     final value = v ?? "";
-    if (value.length < minPasswordLength) return "Weak";
-    var classes = 0;
-    if (RegExp(r"[a-z]").hasMatch(value)) classes += 1;
-    if (RegExp(r"[A-Z]").hasMatch(value)) classes += 1;
-    if (RegExp(r"\d").hasMatch(value)) classes += 1;
-    if (RegExp(r"[^A-Za-z0-9]").hasMatch(value)) classes += 1;
-    if (!_lettersRe.hasMatch(value) || !_hasNumber.hasMatch(value)) {
-      return "Weak";
-    }
-    if (value.length < 10 || classes < 3) return "Medium";
+    if (passwordRules(value).any((rule) => !rule.met)) return "Weak";
+    if (value.length < 10) return "Medium";
     return "Strong";
+  }
+
+  /// Reset / change password: the new password must rate Strong, not just
+  /// "not Weak" like registration. The shared rules already require every
+  /// character class, so the only extra gate is the 10-character length.
+  static String? strongPassword(String? v) {
+    final base = password(v);
+    if (base != null) return base;
+    if (passwordStrength(v) != "Strong") {
+      return "Use at least 10 characters to make your password Strong.";
+    }
+    return null;
   }
 
   static String? confirmPassword(String? v, String original) {
@@ -300,6 +346,5 @@ class Validators {
     return null;
   }
 
-  static String? promoCode(String? v) =>
-      notEmpty(v, "Promo code", min: 2);
+  static String? promoCode(String? v) => notEmpty(v, "Promo code", min: 2);
 }

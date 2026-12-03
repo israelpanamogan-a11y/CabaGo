@@ -11,6 +11,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "motion.dart";
 
 enum CabagoButtonStyle { primary, ghost, white, dangerGhost }
 
@@ -85,10 +86,10 @@ class _CabagoButtonState extends State<CabagoButton> {
         Flexible(
           child: Text(widget.label,
               style: GoogleFonts.plusJakartaSans(
-                fontSize: fontSize,
-                fontWeight: FontWeight.w700,
-                color: fg,
-                letterSpacing: -0.01),
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                  letterSpacing: -0.01),
               overflow: TextOverflow.ellipsis),
         ),
         if (widget.trailing != null) ...[
@@ -98,44 +99,37 @@ class _CabagoButtonState extends State<CabagoButton> {
       ],
     );
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() {
-        _hover = false;
-        _down = false;
-      }),
-      child: GestureDetector(
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapCancel: enabled
-            ? () => setState(() => _down = false)
-            : null,
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: Motion.fast,
-          height: widget.small ? 36 : 46,
-          padding: widget.padding ??
-              EdgeInsets.symmetric(horizontal: horizontal, vertical: 0),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: enabled ? bg : AppColors.creamDeep,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: side == BorderSide.none
-                ? null
-                : Border.fromBorderSide(side),
-            boxShadow: enabled && widget.style == CabagoButtonStyle.primary
-                ? shadows
-                : null,
-          ),
-          child: enabled
-              ? child
-              : Text(widget.label,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
-                  )),
+    return PressScale(
+      enabled: enabled,
+      onTap: widget.onPressed,
+      onHoverChanged: (value) {
+        if (mounted) setState(() => _hover = value);
+      },
+      onPressedChanged: (value) {
+        if (mounted) setState(() => _down = value);
+      },
+      child: AnimatedContainer(
+        duration: Motion.fast,
+        height: widget.small ? 36 : 46,
+        padding: widget.padding ??
+            EdgeInsets.symmetric(horizontal: horizontal, vertical: 0),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: enabled ? bg : AppColors.creamDeep,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: side == BorderSide.none ? null : Border.fromBorderSide(side),
+          boxShadow: enabled && widget.style == CabagoButtonStyle.primary
+              ? shadows
+              : null,
         ),
+        child: enabled
+            ? child
+            : Text(widget.label,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted,
+                )),
       ),
     );
   }
@@ -253,11 +247,9 @@ class RoundIconButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           shape: BoxShape.circle,
-          border:
-              Border.all(color: highlight ?? AppColors.line, width: 1.5),
+          border: Border.all(color: highlight ?? AppColors.line, width: 1.5),
         ),
-        child: Icon(icon,
-            size: 17, color: highlight ?? AppColors.inkSoft),
+        child: Icon(icon, size: 17, color: highlight ?? AppColors.inkSoft),
       ),
     );
     if (label != null) {

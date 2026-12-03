@@ -1,7 +1,6 @@
-"""The one-time code: a 1 minute window and a resend after 1 minute.
+"""The one-time code: the seeded expiry window and the resend cooldown.
 
-The handout formula gives a 4 minute expiry; this build runs it at 1
-minute so the "it expired - ask for another one" path is one tap away.
+The expiry is the seed's 4 minutes (handout §2.2 formula 3 + (D2 mod 3)).
 The resend is the server's decision, so the tests here drive the clock
 rather than waiting in real time.
 """
@@ -24,7 +23,7 @@ LOGIN = f"{API}/auth/login"
 RESEND = f"{API}/auth/login/resend"
 
 
-def _step_one(client, email: str, password: str = "Password123"):
+def _step_one(client, email: str, password: str = "Password123!"):
     """Password + CAPTCHA only - stops before the OTP is verified."""
     captcha_id, code = captcha()
     return client.post(
@@ -53,9 +52,9 @@ def _backdate(db, otp: OtpCode, seconds: int) -> None:
     db.commit()
 
 
-def test_the_window_is_one_minute():
-    """The seeded expiry is 1 minute, not the handout's 4."""
-    assert OTP_EXPIRY_MINUTES == 1
+def test_the_window_matches_the_seed():
+    """The seeded expiry is the handout's 4 minutes (D2 = 4)."""
+    assert OTP_EXPIRY_MINUTES == 4
     assert OTP_RESEND_COOLDOWN_SECONDS == 60
 
 
@@ -64,12 +63,12 @@ def test_login_reports_the_expiry_and_the_cooldown(client, db, seed):
     response = _step_one(client, "customer@test.ph")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["expires_in_minutes"] == 1
+    assert body["expires_in_minutes"] == OTP_EXPIRY_MINUTES
     assert body["retry_after_seconds"] == 60
     assert body["otp_required"] is True
 
 
-def test_the_code_dies_after_one_minute(client, db, seed):
+def test_the_code_dies_after_the_window(client, db, seed):
     """A code older than the window is refused."""
     from api.services import otp_service
 
@@ -107,7 +106,7 @@ def test_resend_works_after_one_minute(client, db, seed):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["sent"] is True
-    assert body["expires_in_minutes"] == 1
+    assert body["expires_in_minutes"] == OTP_EXPIRY_MINUTES
     assert body["retry_after_seconds"] == 60
 
     # A new code was issued and the old one was cancelled.
@@ -202,7 +201,7 @@ def test_password_reset_can_also_resend(client, db, seed):
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["expires_in_minutes"] == 1
+    assert response.json()["expires_in_minutes"] == OTP_EXPIRY_MINUTES
     assert response.json()["retry_after_seconds"] == 60
 
     otp = _latest_otp(db, "reset", "customer@test.ph")

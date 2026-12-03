@@ -18,8 +18,8 @@ REGISTER = {
     "zip_code": "8609",
     "email": "new@test.ph",
     "username": "newuser01",
-    "password": "Password123",
-    "confirm_password": "Password123",
+    "password": "Password123!",
+    "confirm_password": "Password123!",
     "phone": "09171234567",
     "cuisine_preference": "Filipino",
     "allergies": None,
@@ -60,7 +60,7 @@ def test_register_creates_customer_that_must_verify_first(client, seed):
     code = read_otp("new@test.ph", "Verify_your_account")
 
     # Until it is accepted the account cannot log in.
-    blocked = _login_step_one(client, "newuser01", "Password123")
+    blocked = _login_step_one(client, "newuser01", "Password123!")
     assert blocked.status_code == 403
     assert blocked.json()["error"]["code"] == "EMAIL_NOT_VERIFIED"
 
@@ -72,7 +72,7 @@ def test_register_creates_customer_that_must_verify_first(client, seed):
     assert verified.json()["tokens"]["access_token"]
 
     # Now the credentials work.
-    step_one = _login_step_one(client, "newuser01", "Password123")
+    step_one = _login_step_one(client, "newuser01", "Password123!")
     assert step_one.status_code == 200, step_one.text
     assert step_one.json()["otp_required"] is True
 
@@ -183,7 +183,7 @@ def test_login_rejects_bad_password_and_unknown_email(client, seed):
     assert bad.status_code == 401
     assert bad.json()["error"]["code"] == "AUTH"
 
-    unknown = _login_step_one(client, "nobody@test.ph", "Password123")
+    unknown = _login_step_one(client, "nobody@test.ph", "Password123!")
     assert unknown.status_code == 401
 
     # The messages are identical - no username enumeration.
@@ -192,25 +192,32 @@ def test_login_rejects_bad_password_and_unknown_email(client, seed):
 
 def test_login_locks_the_account_after_three_failures(client, seed):
     """The seeded lockout tier 1 (3 failures) blocks the account."""
-    for _ in range(3):
+    for _ in range(2):
         response = _login_step_one(client, "customer@test.ph", "WrongPassword1")
         assert response.status_code == 401
-    locked = _login_step_one(client, "customer@test.ph", "Password123")
+    # The 3rd consecutive failure trips tier 1 and answers with the lock,
+    # so the countdown starts immediately.
+    third = _login_step_one(client, "customer@test.ph", "WrongPassword1")
+    assert third.status_code == 429
+    assert third.json()["error"]["code"] == "ACCOUNT_LOCKED"
+    # Locked: even the right password is refused.
+    locked = _login_step_one(client, "customer@test.ph", "Password123!")
     assert locked.status_code == 429
     assert locked.json()["error"]["code"] == "ACCOUNT_LOCKED"
 
 
 def test_unknown_username_lockout_does_not_crash(client, seed):
-    """Reaching a lockout tier for a username that does not exist must still
-    answer with the generic 401.
+    """Reaching a lockout tier for a username that does not exist must not
+    crash the request.
 
     The alert email used to be sent to ``user.email`` even when the username
     matched no row, so the third attempt raised AttributeError and returned a
-    500 instead of the identical "invalid credentials" response.
+    500. Now the 3rd attempt cleanly answers with the lock.
     """
-    for _ in range(3):
-        response = _login_step_one(client, "ghost-user-001", "Password123")
-        assert response.status_code == 401, response.text
+    for index in range(3):
+        response = _login_step_one(client, "ghost-user-001", "Password123!")
+        expected = 429 if index == 2 else 401
+        assert response.status_code == expected, response.text
 
 
 def test_refresh_only_accepts_refresh_tokens(client, seed):
@@ -266,7 +273,7 @@ def test_profile_update_and_password_change(client, seed):
         headers=headers,
         json={
             "current_password": "NotThePassword1",
-            "new_password": "BrandNew123",
+            "new_password": "BrandNew123!",
         },
     )
     assert wrong.status_code == 400
@@ -277,7 +284,7 @@ def test_profile_update_and_password_change(client, seed):
         headers=headers,
         json={
             "current_password": TEST_PASSWORD,
-            "new_password": "BrandNew123",
+            "new_password": "BrandNew123!",
         },
     )
     assert ok.status_code == 200, ok.text
@@ -287,7 +294,7 @@ def test_profile_update_and_password_change(client, seed):
         f"{API}/users/me",
         headers=headers,
         json={
-            "current_password": "BrandNew123",
+            "current_password": "BrandNew123!",
             "new_password": TEST_PASSWORD,
         },
     )

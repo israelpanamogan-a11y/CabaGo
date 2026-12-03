@@ -2,7 +2,7 @@
 /// craving chips, restaurant grid, dishes row, reorder band + side basket.
 library;
 
-import "package:flutter/material.dart";
+import "package:flutter/material.dart" hide Page;
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 import "package:google_fonts/google_fonts.dart";
@@ -20,12 +20,13 @@ import "../../../features/orders/orders_providers.dart";
 import "../../../features/profile/address_providers.dart";
 import "../../shared/widgets/cards.dart";
 import "../../shared/widgets/layout.dart";
+import "../../shared/widgets/motion.dart";
 import "../../shared/widgets/pills.dart";
 import "../../shared/widgets/state_views.dart";
 
 /// Dishes from the top featured restaurant's menu ("you'll love" row).
-final lovedDishesProvider = FutureProvider.autoDispose<List<MenuItem>>(
-    (ref) async {
+final lovedDishesProvider =
+    FutureProvider.autoDispose<List<MenuItem>>((ref) async {
   final featured = await ref.watch(featuredRestaurantsProvider.future);
   if (featured.isEmpty) return const [];
   try {
@@ -231,8 +232,7 @@ class _PromoCodeCard extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 12.5,
                             height: 1.35,
-                            color:
-                                AppColors.darkText.withValues(alpha: .78))),
+                            color: AppColors.darkText.withValues(alpha: .78))),
                   ],
                 ),
               ],
@@ -328,8 +328,8 @@ class _DeliverToPill extends StatelessWidget {
               address?.oneLine ?? "add an address",
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w800),
+              style:
+                  const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
             ),
           ),
         ],
@@ -350,10 +350,11 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final home = ref.watch(addressesProvider);
-    final address = home.valueOrNull == null
-        ? null
-        : defaultAddressOf(home.valueOrNull!);
+    final address =
+        home.valueOrNull == null ? null : defaultAddressOf(home.valueOrNull!);
     final filter = ref.watch(discoverFilterProvider);
+    final resultsKey = "${filter.search}|"
+        "${filter.categoryId ?? "all"}|${filter.cuisine ?? "all"}";
     final categories = ref.watch(categoriesProvider);
     final restaurants = ref.watch(restaurantsProvider);
     final loved = ref.watch(lovedDishesProvider);
@@ -370,22 +371,34 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
           final copy = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Eyebrow(text: "Your lunch break, upgraded"),
+              const RevealFade(
+                child: Eyebrow(text: "Your lunch break, upgraded"),
+              ),
               const SizedBox(height: 8),
-              Text(
-                "Hey ${user?.firstName ?? "there"}, what sounds good?",
-                style: const TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.025,
-                    height: 1.15),
+              RevealFade(
+                delay: const Duration(milliseconds: 70),
+                child: Text(
+                  "Hey ${user?.firstName ?? "there"}, what sounds good?",
+                  style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.025,
+                      height: 1.15),
+                ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                "A local favorite made right in your neighborhood.",
-                style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+              const RevealFade(
+                delay: Duration(milliseconds: 140),
+                child: Text(
+                  "A local favorite made right in your neighborhood.",
+                  style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+                ),
               ),
             ],
+          );
+          final deliverTo = RevealFade(
+            delay: const Duration(milliseconds: 300),
+            child: _DeliverToPill(address: address),
           );
           if (!inline) {
             return Column(
@@ -393,7 +406,7 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
               children: [
                 copy,
                 const SizedBox(height: 12),
-                _DeliverToPill(address: address),
+                deliverTo,
               ],
             );
           }
@@ -404,7 +417,7 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
               const SizedBox(width: 16),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 280),
-                child: _DeliverToPill(address: address),
+                child: deliverTo,
               ),
             ],
           );
@@ -429,15 +442,15 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
         ),
         const SizedBox(height: 22),
         // ---- favorites shelf (P3) ------------------------------------
-        _FavoritesShelf(restaurants: favRestaurants, onTapOpen: (r) =>
-            context.go("/dashboard/restaurant/${r.id}")),
+        _FavoritesShelf(
+            restaurants: favRestaurants,
+            onTapOpen: (r) => context.go("/dashboard/restaurant/${r.id}")),
         const SizedBox(height: 22),
         // ---- .chip-row ----------------------------------------------
         categories.maybeWhen(
           data: (list) => CravingChipRow(
             categories: [
-              for (final c in list)
-                (id: c.id, name: c.name, icon: c.icon),
+              for (final c in list) (id: c.id, name: c.name, icon: c.icon),
             ],
             selectedId: filter.categoryId,
             onSelect: (id) =>
@@ -455,8 +468,8 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                 filter.isDefault
                     ? "Good places, great taste"
                     : "Matches for your craving",
-                style: const TextStyle(
-                    fontSize: 22, fontWeight: FontWeight.w800),
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -476,46 +489,54 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
           ],
         ),
         const SizedBox(height: 16),
-        restaurants.when(
-          loading: () => LayoutBuilder(builder: (context, box) {
-            final columns = box.maxWidth > 780 ? 3 : (box.maxWidth > 480 ? 2 : 1);
+        AnimatedResults<Page<Restaurant>>(
+          value: restaurants,
+          filtersKey: resultsKey,
+          // First load only: a full skeleton. Later filter changes keep the
+          // old grid on screen (dimming after 120 ms) and cross-fade.
+          firstLoad: (context) => LayoutBuilder(builder: (context, box) {
+            final columns =
+                box.maxWidth > 780 ? 3 : (box.maxWidth > 480 ? 2 : 1);
             return Shimmer(
-                child: RestaurantGridSkeleton(columns: columns, count: columns * 2));
+                child: RestaurantGridSkeleton(
+                    columns: columns, count: columns * 2));
           }),
-          error: (e, _) => ErrorView(
-            error: e,
+          errorBuilder: (context, error) => ErrorView(
+            error: error,
             onRetry: () => ref.invalidate(restaurantsProvider),
           ),
-          data: (page) {
+          builder: (context, page) {
             if (page.items.isEmpty) {
               return EmptyView(
                 icon: Icons.restaurant_menu_rounded,
                 title: "No spots match that yet",
-                message:
-                    "Try clearing the filters or peek at another craving.",
+                message: "Try clearing the filters or peek at another craving.",
                 actionLabel: "Show everything",
-                onAction: () => ref
-                    .read(discoverFilterProvider.notifier)
-                    .setCategory(null),
+                onAction: () =>
+                    ref.read(discoverFilterProvider.notifier).setCategory(null),
               );
             }
+
+            Widget card(int index, Restaurant r) => StaggeredItem(
+                  index: index,
+                  replayKey: "$resultsKey-$index",
+                  child: RestaurantCard(
+                    restaurant: r,
+                    isFavorite: favs.contains(r.id),
+                    onFavorite: () =>
+                        ref.read(favoritesProvider.notifier).toggle(r.id),
+                    onTap: () => context.go("/dashboard/restaurant/${r.id}"),
+                  ),
+                );
+
             return LayoutBuilder(builder: (context, box) {
-              final columns = box.maxWidth > 780
-                  ? 3
-                  : (box.maxWidth > 480 ? 2 : 1);
+              final columns =
+                  box.maxWidth > 780 ? 3 : (box.maxWidth > 480 ? 2 : 1);
               if (columns == 1) {
                 return Column(
                   children: [
-                    for (final r in page.items) ...[
-                      RestaurantCard(
-                        restaurant: r,
-                        isFavorite: favs.contains(r.id),
-                        onFavorite: () => ref
-                            .read(favoritesProvider.notifier)
-                            .toggle(r.id),
-                        onTap: () =>
-                            context.go("/dashboard/restaurant/${r.id}"),
-                      ),
+                    for (var i = 0; i < page.items.length; i++) ...[
+                      card(i, page.items[i]),
                       const SizedBox(height: 16),
                     ],
                   ],
@@ -529,17 +550,15 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                 physics: const NeverScrollableScrollPhysics(),
                 childAspectRatio: 0.72,
                 children: [
-                  for (final r in page.items)
-                    RestaurantCard(
-                      restaurant: r,
-                      isFavorite: favs.contains(r.id),
-                      onFavorite: () =>
-                          ref.read(favoritesProvider.notifier).toggle(r.id),
-                      onTap: () =>
-                          context.go("/dashboard/restaurant/${r.id}"),
-                    ),
+                  for (var i = 0; i < page.items.length; i++)
+                    card(i, page.items[i]),
                   // ---- promo tile: the last cell of the grid --------
-                  if (filter.isDefault) const _NeighborhoodPromoTile(),
+                  if (filter.isDefault)
+                    StaggeredItem(
+                      index: page.items.length,
+                      replayKey: "$resultsKey-promo",
+                      child: const _NeighborhoodPromoTile(),
+                    ),
                 ],
               );
             });
@@ -556,10 +575,12 @@ class _DiscoverBodyState extends ConsumerState<_DiscoverBody> {
                   overflow: TextOverflow.ellipsis),
             ),
             const Spacer(),
-            SectionAction(label: "Explore dishes", onTap: () {
-              ref.read(lovedDishesProvider);
-              ref.invalidate(restaurantsProvider);
-            }),
+            SectionAction(
+                label: "Explore dishes",
+                onTap: () {
+                  ref.read(lovedDishesProvider);
+                  ref.invalidate(restaurantsProvider);
+                }),
           ],
         ),
         const SizedBox(height: 16),
@@ -692,7 +713,7 @@ class _WideDishCard extends StatelessWidget {
             height: 62,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: FoodImage(url: item.imageUrl),
+              child: TiltOnHover(child: FoodImage(url: item.imageUrl)),
             ),
           ),
           const SizedBox(width: 12),
@@ -701,18 +722,21 @@ class _WideDishCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 13.5, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 2),
                 Text(item.description ?? "",
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.muted)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.muted)),
                 const SizedBox(height: 4),
                 Text(pesoCompact(item.price),
                     style: const TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.brand)),
               ],
             ),
@@ -749,11 +773,12 @@ class _ReorderBand extends StatelessWidget {
                 Text("Order from ${order.restaurantName} again?",
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w800)),
-                Text(items.isEmpty
-                    ? "Revive your last lunch — one tap reorders."
-                    : "#${order.id} · $items and more",
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.muted)),
+                Text(
+                    items.isEmpty
+                        ? "Revive your last lunch — one tap reorders."
+                        : "#${order.id} · $items and more",
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.muted)),
               ],
             ),
           ),
@@ -1045,10 +1070,10 @@ class _FavoritesShelf extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(r.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800)),
+                              fontSize: 12.5, fontWeight: FontWeight.w800)),
                       Text(
                           "${r.isOpen ? "Open" : "Closed"} · "
                           "${r.rating == 0 ? "new" : r.rating.toStringAsFixed(1)} ★",

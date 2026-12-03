@@ -20,8 +20,7 @@ class _SilentApi implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
-    return ResponseBody.fromBytes(
-        utf8.encode(jsonEncode({"items": []})), 200,
+    return ResponseBody.fromBytes(utf8.encode(jsonEncode({"items": []})), 200,
         headers: {
           "content-type": ["application/json"],
         });
@@ -47,6 +46,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    // The hero headline is built word-by-word for the masked reveal, so
+    // it is one semantics label rather than one Text widget.
+    final semantics = tester.ensureSemantics();
+
     ApiClient.instance.dio.httpClientAdapter = _SilentApi();
     ApiClient.instance.dio.transformer = SyncTransformer();
 
@@ -68,7 +71,8 @@ void main() {
 
     // An overflow is reported through takeException, so this fails the test.
     expect(tester.takeException(), isNull);
-    expect(find.textContaining("Your next great"), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp("Your next great")), findsOneWidget);
+    semantics.dispose();
 
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();

@@ -12,6 +12,8 @@ import "../../../core/network/api_client.dart";
 import "../../../core/network/api_endpoints.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/theme/app_tokens.dart";
+import "../../../core/theme/motion_prefs.dart";
+import "../../shared/widgets/motion.dart";
 import "../../../core/utils/formatters.dart";
 import "../../../core/utils/image_upload.dart";
 import "../../../core/utils/live_poller.dart";
@@ -48,6 +50,7 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
   /// The header search box.
   final _searchCtl = TextEditingController();
   String _search = "";
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -55,9 +58,23 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
     _reload();
   }
 
+  /// Section switch: fade the new panel in and glide back to the top.
+  void _setTab(String key) {
+    if (_tab == key) return;
+    setState(() => _tab = key);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: MotionPrefs.gate(context) ? Duration.zero : Motion.base,
+        curve: Motion.smooth,
+      );
+    }
+  }
+
   @override
   void dispose() {
     _searchCtl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -129,6 +146,8 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
       // Role guard already redirects; show wait state so we never render junk.
       return const LoadingView();
     }
+    final pendingOrders = ref.watch(ownerPendingCountProvider);
+    final tabDuration = MotionPrefs.gate(context) ? Duration.zero : Motion.base;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -187,23 +206,54 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                                       ("settings", "Settings"),
                                     ])
                                       Expanded(
-                                        child: TextButton(
-                                          onPressed: () =>
-                                              setState(() => _tab = t.$1),
-                                          child: Text(
-                                              t.$2 +
-                                                  (t.$1 == "orders" &&
-                                                          ref.watch(
-                                                                  ownerPendingCountProvider) >
-                                                              0
-                                                      ? " (${ref.watch(ownerPendingCountProvider)})"
-                                                      : ""),
-                                              style: GoogleFonts.plusJakartaSans(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: _tab == t.$1
-                                                      ? AppColors.brand
-                                                      : AppColors.muted)),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 2),
+                                          child: PressScale(
+                                            onTap: () => _setTab(t.$1),
+                                            selected: _tab == t.$1,
+                                            child: AnimatedContainer(
+                                              duration: tabDuration,
+                                              curve: Motion.smooth,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 8),
+                                              decoration: BoxDecoration(
+                                                color: _tab == t.$1
+                                                    ? AppColors.brand
+                                                        .withValues(alpha: .10)
+                                                    : Colors.transparent,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                        AppRadius.pill),
+                                              ),
+                                              child: AnimatedDefaultTextStyle(
+                                                duration: tabDuration,
+                                                curve: Motion.smooth,
+                                                textAlign: TextAlign.center,
+                                                style:
+                                                    GoogleFonts.plusJakartaSans(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: _tab == t.$1
+                                                            ? AppColors.brand
+                                                            : AppColors.muted),
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text(
+                                                    t.$2 +
+                                                        (t.$1 == "orders" &&
+                                                                pendingOrders >
+                                                                    0
+                                                            ? " ($pendingOrders)"
+                                                            : ""),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     const SizedBox(width: 4),
@@ -215,41 +265,42 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
                               ),
                             Expanded(
                               child: SingleChildScrollView(
+                                controller: _scroll,
                                 padding:
                                     const EdgeInsets.fromLTRB(24, 20, 24, 40),
                                 // Shared tab transition: fade + slide
                                 // (instant under Reduce motion).
-                                child: TabZoomFade(
+                                child: TabSlideFade(
                                   tabKey: "owner-tab-$_tab",
                                   child: _tab == "overview"
                                       ? _OverviewTab(
                                           subtitle: _restaurantSubtitle,
                                           onRefresh: _reload,
-                                          onNewDish: () =>
-                                              setState(() => _tab = "menu"),
-                                          onViewOrders: () =>
-                                              setState(() => _tab = "orders"),
+                                          onNewDish: () => _setTab("menu"),
+                                          onViewOrders: () => _setTab("orders"),
                                         )
                                       : _tab == "orders"
                                           ? _OrdersPortal(
                                               restaurantName:
-                                                  _restaurant?["name"] as String? ??
+                                                  _restaurant?["name"]
+                                                          as String? ??
                                                       "Your restaurant",
                                               search: _search)
                                           : _tab == "menu"
                                               ? _MenuPortal(
                                                   items: _menuItems,
                                                   search: _search,
-                                                  restaurantId: (_restaurant?["id"]
-                                                              as num?)
-                                                          ?.toInt() ??
-                                                      0,
+                                                  restaurantId:
+                                                      (_restaurant?["id"]
+                                                                  as num?)
+                                                              ?.toInt() ??
+                                                          0,
                                                   onChanged: _reload)
                                               : _tab == "reviews"
                                                   ? const _ReviewsTab()
                                                   : _SettingsPortal(
-                                                      restaurant:
-                                                          _restaurant ?? const {},
+                                                      restaurant: _restaurant ??
+                                                          const {},
                                                       onChanged: _reload),
                                 ),
                               ),
@@ -284,17 +335,13 @@ class _OwnerScreenState extends ConsumerState<OwnerScreen> {
           badge: pending > 0 ? "$pending" : null,
         ),
         const PortalNavItem(
-            key: "menu",
-            label: "Menu",
-            icon: Icons.restaurant_menu_rounded),
+            key: "menu", label: "Menu", icon: Icons.restaurant_menu_rounded),
         const PortalNavItem(
             key: "reviews", label: "Reviews", icon: Icons.star_rounded),
         const PortalNavItem(
-            key: "settings",
-            label: "Settings",
-            icon: Icons.storefront_rounded),
+            key: "settings", label: "Settings", icon: Icons.storefront_rounded),
       ],
-      onSelect: (key) => setState(() => _tab = key),
+      onSelect: _setTab,
       bottom: _openForOrdersCard(),
     );
   }
@@ -432,12 +479,11 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
       });
     }
     try {
-      final data = await ApiClient.instance.get(ApiEndpoints.orders,
-          query: {
-            "page": 1,
-            "per_page": 30,
-            if (_filter != null) "status": _filter,
-          });
+      final data = await ApiClient.instance.get(ApiEndpoints.orders, query: {
+        "page": 1,
+        "per_page": 30,
+        if (_filter != null) "status": _filter,
+      });
       final fresh = [
         for (final e in data["items"] as List? ?? const [])
           OrderModel.fromMap((e as Map).cast<String, dynamic>()),
@@ -446,8 +492,7 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
       // --- new-order alert ------------------------------------------------
       final justArrived = [
         for (final order in fresh)
-          if (!_seenIds.contains(order.id) && order.status == "pending")
-            order,
+          if (!_seenIds.contains(order.id) && order.status == "pending") order,
       ];
       _seenIds.addAll([for (final o in fresh) o.id]);
       Set<int>? flashDelta;
@@ -556,8 +601,7 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
                           letterSpacing: -0.02)),
                   SizedBox(height: 4),
                   Text("Accept, cook, and send them to the riders.",
-                      style: TextStyle(
-                          fontSize: 13.5, color: AppColors.muted)),
+                      style: TextStyle(fontSize: 13.5, color: AppColors.muted)),
                 ],
               ),
             ),
@@ -600,8 +644,7 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
           const PanelSkeleton()
         else if (_error != null)
           Text(_error!,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.errorInk))
+              style: const TextStyle(fontSize: 13, color: AppColors.errorInk))
         else if (shown.isEmpty)
           const EmptyView(
             icon: Icons.pending_actions_rounded,
@@ -615,17 +658,16 @@ class _OrdersPortalState extends ConsumerState<_OrdersPortal> {
                 highlight: _flashIds.contains(order.id),
                 onAdvance: () => _setStatus(
                   order,
-                  OrderStatusMeta
-                          .nextStatus(
+                  OrderStatusMeta.nextStatus(
                               OrderStatus.from(order.status), "restaurant")
                           ?.apiValue ??
                       "",
                 ),
-                onCancel: () => OrderStatus.from(order.status) ==
-                        OrderStatus.pending
-                    ? _rejectSheet(order)
-                    : _setStatus(order, "cancelled",
-                        note: "Cancelled by the restaurant."),
+                onCancel: () =>
+                    OrderStatus.from(order.status) == OrderStatus.pending
+                        ? _rejectSheet(order)
+                        : _setStatus(order, "cancelled",
+                            note: "Cancelled by the restaurant."),
               )),
       ],
     );
@@ -658,7 +700,8 @@ class _OwnerOrderCard extends StatelessWidget {
     // The kitchen knows the customer by name (or, for a guest order, by the
     // first letter of whatever we have) — the mock shows it in an avatar.
     final customer = (order.customerName ?? "").trim();
-    final initial = customer.isEmpty ? "#" : customer.characters.first.toUpperCase();
+    final initial =
+        customer.isEmpty ? "#" : customer.characters.first.toUpperCase();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -745,7 +788,9 @@ class _OwnerOrderCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   StatusPill(
-                      label: status.label, color: status.pillColor, small: true),
+                      label: status.label,
+                      color: status.pillColor,
+                      small: true),
                   const SizedBox(height: 6),
                   Text(peso(order.total),
                       style: const TextStyle(
@@ -896,9 +941,8 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
   }
 
   void _pop() {
-    final reason = _selected == "Other…"
-        ? _otherController.text.trim()
-        : _selected ?? "";
+    final reason =
+        _selected == "Other…" ? _otherController.text.trim() : _selected ?? "";
     if (reason.isEmpty) {
       Navigator.of(context).pop(); // dismissed
     } else {
@@ -923,7 +967,8 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text("Reject order #${widget.order.id}",
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
           Text(
             "The customer is told why, in their inbox and order timeline.",
@@ -938,8 +983,8 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
                 GestureDetector(
                   onTap: () => setState(() => _selected = chip),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 7),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     decoration: BoxDecoration(
                       color: _selected == chip
                           ? AppColors.brand
@@ -954,8 +999,9 @@ class _RejectReasonSheetState extends State<_RejectReasonSheet> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color:
-                              _selected == chip ? Colors.white : AppColors.inkSoft,
+                          color: _selected == chip
+                              ? Colors.white
+                              : AppColors.inkSoft,
                         )),
                   ),
                 ),
@@ -1020,9 +1066,8 @@ class _MenuPortal extends StatelessWidget {
   Future<void> _toggle(int id, bool available, BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ApiClient.instance
-          .patch(ApiEndpoints.menuItemAvailability(id),
-              body: {"is_available": available});
+      await ApiClient.instance.patch(ApiEndpoints.menuItemAvailability(id),
+          body: {"is_available": available});
       onChanged();
     } catch (e) {
       showOwnerSnack(messenger, e);
@@ -1138,8 +1183,7 @@ class _MenuPortal extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   for (var i = 0; i < dishes.length; i++) ...[
-                    if (i > 0)
-                      const Divider(height: 1, color: AppColors.line),
+                    if (i > 0) const Divider(height: 1, color: AppColors.line),
                     _DishRow(
                       dish: dishes[i],
                       narrow: narrow,
@@ -1232,8 +1276,7 @@ class _DishRow extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(pesoCompact(dish.price),
-            style:
-                const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1262,8 +1305,8 @@ class _DishRow extends StatelessWidget {
           onPressed: onDelete,
           iconSize: 17,
           tooltip: "Remove dish",
-          icon: const Icon(Icons.delete_outline_rounded,
-              color: AppColors.muted),
+          icon:
+              const Icon(Icons.delete_outline_rounded, color: AppColors.muted),
         ),
       ],
     );
@@ -1314,9 +1357,8 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
     _description =
         TextEditingController(text: widget.existing?.description ?? "");
     _price = TextEditingController(
-        text: widget.existing == null
-            ? ""
-            : (widget.existing!.price.toString()));
+        text:
+            widget.existing == null ? "" : (widget.existing!.price.toString()));
     _tag = TextEditingController(text: widget.existing?.tag ?? "");
     _imageUrl = widget.existing?.imageUrl;
   }
@@ -1338,9 +1380,7 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
     final body = {
       "name": _name.text.trim(),
       "description": _description.text.trim(),
-      "price": double.tryParse(
-              _price.text.trim().replaceFirst("₱", "")) ??
-          0,
+      "price": double.tryParse(_price.text.trim().replaceFirst("₱", "")) ?? 0,
       if (_tag.text.trim().isNotEmpty) "tag": _tag.text.trim(),
       // P5: only send when a fresh upload replaced the old image.
       if (_imageUrl != null && _imageUrl != widget.existing?.imageUrl)
@@ -1406,7 +1446,10 @@ class _MenuItemDialogState extends State<_MenuItemDialog> {
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.02)),
               const SizedBox(height: 18),
-              _Field(controller: _name, label: "Dish name", hint: "Salmon sunshine bowl"),
+              _Field(
+                  controller: _name,
+                  label: "Dish name",
+                  hint: "Salmon sunshine bowl"),
               const SizedBox(height: 14),
               _Field(
                   controller: _description,
@@ -1514,8 +1557,8 @@ class _Field extends StatelessWidget {
       children: [
         // The mock puts a bold label above a plain bordered field.
         Text(label,
-            style: const TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w800)),
+            style:
+                const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         TextField(
           controller: controller,
@@ -1827,10 +1870,10 @@ class _SettingsPortalState extends ConsumerState<_SettingsPortal> {
         label: "Delivery fee (₱)",
         hint: "0 = free",
         isNumber: true);
-    final min =
-        _Field(controller: _timeMin, label: "ETA min", hint: "20", isNumber: true);
-    final max =
-        _Field(controller: _timeMax, label: "ETA max", hint: "40", isNumber: true);
+    final min = _Field(
+        controller: _timeMin, label: "ETA min", hint: "20", isNumber: true);
+    final max = _Field(
+        controller: _timeMax, label: "ETA max", hint: "40", isNumber: true);
     if (narrow) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2112,8 +2155,8 @@ class _OverviewTabState extends State<_OverviewTab> {
       final results = await Future.wait([
         ApiClient.instance.get(ApiEndpoints.myRestaurantStats),
         // A few recent orders feed the "Incoming orders" card.
-        ApiClient.instance.get(ApiEndpoints.orders,
-            query: {"page": 1, "per_page": 6}),
+        ApiClient.instance
+            .get(ApiEndpoints.orders, query: {"page": 1, "per_page": 6}),
       ]);
       if (!mounted) return;
       final orders = [
@@ -2151,8 +2194,11 @@ class _OverviewTabState extends State<_OverviewTab> {
   // The legend groups the kitchen's statuses the way the mock does.
   List<(String, Color, int)> get _mix => [
         ("Pending", AppColors.statusPending, _num("pending")),
-        ("Cooking", AppColors.statusPreparing,
-            _num("accepted") + _num("preparing") + _num("ready_for_pickup")),
+        (
+          "Cooking",
+          AppColors.statusPreparing,
+          _num("accepted") + _num("preparing") + _num("ready_for_pickup")
+        ),
         ("On the way", AppColors.accentRider, _num("out_for_delivery")),
         ("Delivered", AppColors.statusDelivered, _num("delivered")),
         ("Cancelled", AppColors.statusCancelled, _num("cancelled")),
@@ -2682,14 +2728,13 @@ class _IncomingRow extends StatelessWidget {
               Text(_itemsSummary(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.muted)),
+                  style:
+                      const TextStyle(fontSize: 12.5, color: AppColors.muted)),
             ],
           ),
         ),
         const SizedBox(width: 12),
-        StatusPill(
-            label: status.label, color: status.pillColor, small: true),
+        StatusPill(label: status.label, color: status.pillColor, small: true),
       ],
     );
   }
@@ -2738,15 +2783,14 @@ class _MenuHealthRow extends StatelessWidget {
               Text(sub,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.muted)),
+                  style:
+                      const TextStyle(fontSize: 12.5, color: AppColors.muted)),
             ],
           ),
         ),
         const SizedBox(width: 12),
         Text(value,
-            style:
-                const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       ],
     );
   }
@@ -2815,9 +2859,9 @@ class _ReviewsTabState extends State<_ReviewsTab> {
   Future<void> _loadMore() async {
     setState(() => _loadingMore = true);
     try {
-      final data =
-          await ApiClient.instance.get(ApiEndpoints.myRestaurantReviews,
-              query: {"page": _page + 1, "per_page": 10});
+      final data = await ApiClient.instance.get(
+          ApiEndpoints.myRestaurantReviews,
+          query: {"page": _page + 1, "per_page": 10});
       if (!mounted) return;
       setState(() {
         _reviews.addAll([
@@ -2879,12 +2923,11 @@ class _ReviewsTabState extends State<_ReviewsTab> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text("Recent reviews",
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
                   for (var i = 0; i < _reviews.length; i++) ...[
-                    if (i > 0)
-                      const Divider(height: 1, color: AppColors.line),
+                    if (i > 0) const Divider(height: 1, color: AppColors.line),
                     _ReviewRow(review: _reviews[i]),
                   ],
                 ],
@@ -3023,8 +3066,7 @@ class _ReviewRow extends StatelessWidget {
           const SizedBox(width: 12),
           if (createdAt != null)
             Text(formatDayLabel(createdAt),
-                style:
-                    const TextStyle(fontSize: 12, color: AppColors.muted)),
+                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ],
       ),
     );

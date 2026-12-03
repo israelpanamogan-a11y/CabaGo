@@ -58,6 +58,7 @@ from ..core.validators import (
     validate_password_confirmation,
     validate_privacy_consent,
     validate_security_answer,
+    validate_strong_password,
     validate_username,
     validate_zip,
 )
@@ -67,7 +68,9 @@ from ..serializers import serialize_me
 from . import activity_log, email_service, lockout_service, otp_mailer, otp_service
 from . import security_service
 
-#: One message for every kind of bad log-in (handout §12, protection 4).
+#: One message for every kind of bad credential (handout §12, protection 4).
+#: The log-in path appends the server-owned remaining-attempt count, so an
+#: unknown username and a wrong password read exactly the same.
 GENERIC_LOGIN_ERROR = "Invalid username or password."
 
 
@@ -381,8 +384,35 @@ def login(db: Session, payload: dict, request=None, *, background=None) -> dict:
                 details=f"ip_failures={ip_failures}",
             )
         db.commit()
-        # Identical message whether or not the username exists.
-        raise ApiError(401, GENERIC_LOGIN_ERROR, code="AUTH")
+        if tier_event:
+            # Just crossed a lockout threshold: answer with the lock and its
+            # exact seconds, so the "retry in N s" countdown starts on the
+            # 3rd failure instead of waiting for a 4th attempt.
+            _, remaining = lockout_service.is_locked(db, username)
+            raise ApiError(
+                429,
+                f"Account locked. Try again in {remaining} seconds.",
+                code="ACCOUNT_LOCKED",
+                errors={
+                    "retry_after_seconds": [str(remaining)],
+                    "attempts_remaining": ["0"],
+                    "attempts_allowed": [str(lockout_service.attempts_allowed())],
+                },
+            )
+        # The server owns the counter, so the client cannot inflate or reset
+        # it. The wording is identical whether the username exists or not
+        # (no enumeration); only the remaining-attempt number changes.
+        left = lockout_service.attempts_remaining(failures)
+        noun = "attempt" if left == 1 else "attempts"
+        raise ApiError(
+            401,
+            f"{GENERIC_LOGIN_ERROR} You have {left} {noun} remaining.",
+            code="AUTH",
+            errors={
+                "attempts_remaining": [str(left)],
+                "attempts_allowed": [str(lockout_service.attempts_allowed())],
+            },
+        )
 
     if not user.is_active:
         raise ApiError(403, "This account has been deactivated.", code="FORBIDDEN")
@@ -674,7 +704,7 @@ def change_password(db: Session, payload: dict, request=None) -> dict:
     password = payload.get("password") or ""
     confirm = payload.get("confirm_password") or ""
     validate_password_confirmation(password, confirm)
-    validate_password(password)
+    validate_strong_password(password)
 
     # The reset OTP is bound to the email it was issued for.
     otp = db.scalar(
@@ -806,7 +836,7 @@ def update_profile(db: Session, user: User, data: dict) -> dict:
                 errors={"current_password": ["Your current password is incorrect."]},
                 code="AUTH",
             )
-        validate_password(new_password)
+        validate_strong_password(new_password)
         if security_service.password_reused(db, user.id, new_password):
             raise ApiError(
                 400,
