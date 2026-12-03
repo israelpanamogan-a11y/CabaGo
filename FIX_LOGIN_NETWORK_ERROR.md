@@ -55,9 +55,9 @@ cd frontend
 flutter run -d web-server --web-port 5077 --web-hostname localhost
 ```
 
-Then sign in with `admin@cabago.ph` / `Admin12345` (or `customer@cabago.ph` /
-`Customer123`, `owner@cabago.ph` / `Owner12345`, `rider@cabago.ph` /
-`Rider12345`).
+Then sign in with `admin01` / `Admin12345` (or `customer01` /
+`Customer12345!`, `customer02` / `Customer23456!`, `owner01` / `Owner12345`,
+`rider01` / `Rider12345`).
 
 ## If login still fails
 

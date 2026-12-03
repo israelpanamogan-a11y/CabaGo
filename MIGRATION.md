@@ -68,12 +68,13 @@ Interactive docs: `http://localhost:8000/docs` (disabled when `ENV=production`)
 
 **Demo accounts (all in cabago_v2):**
 
-| Role              | Email                 | Password   |
-|-------------------|-----------------------|------------|
-| customer          | customer@cabago.ph    | Customer123|
-| restaurant owner  | owner@cabago.ph       | Owner12345 |
-| rider             | rider@cabago.ph       | Rider12345 |
-| admin             | admin@cabago.ph       | Admin12345 |
+| Role              | Username   | Email                              | Password       |
+|-------------------|------------|------------------------------------|----------------|
+| customer 1        | customer01 | hibikitsukigima+customer1@gmail.com | Customer12345! |
+| customer 2        | customer02 | hibikitsukigima+customer2@gmail.com | Customer23456! |
+| restaurant owner  | owner01    | hibikitsukigima+owner@gmail.com    | Owner12345     |
+| rider             | rider01    | hibikitsukigima@gmail.com          | Rider12345     |
+| admin             | admin01    | admin@cabago.ph                    | Admin12345     |
 
 Acceptance tests (in-memory SQLite — no PostgreSQL needed):
 

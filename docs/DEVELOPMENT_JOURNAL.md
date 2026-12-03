@@ -121,12 +121,41 @@ The demo is a security test. Everything that worked in a unit test had to work a
 
 ---
 
+## Week 5 - 29 November to 4 December 2026
+
+**What I built this week**
+
+Final submission preparation and the last polish pass.
+
+- Replaced the old gradient scooter badge with the supplied green delivery-rider logo everywhere the brand appears: landing, login, register, admin rail and all portal rails.
+- Finished the shared motion system (press springs, hover tilt, staggered results, result cross-fades and the sliding sidebar highlight) and applied it consistently to every account role.
+- Seeded the two final demo customers, `customer01` and `customer02`, with Gmail plus-addresses that land in the same inbox I can open on demo day.
+- Added the final database dump and the editable Word documentation for the submission portal.
+- Re-ran the full test suite and the live demo flow: registration, OTP, login, lockout, forgot/change password, monitoring script and dashboard.
+
+**Where I got stuck**
+
+The supplied logo arrived only as an image in the chat, not as a file in the project, so the first build had a broken image path. The final database also still had no customer accounts because the earlier test customers had been deleted during cleanup.
+
+**How I solved it**
+
+I extracted the attached image from the session record, cropped it to the artwork and saved it as `frontend/assets/images/cabago_logo.png` with a matching rounded app-icon treatment. I extended `seed.py` with the two final customer accounts, ran it against the live database, and verified the accounts, password hashes and email-verification state. Then I regenerated the SQL dump and the Word documentation from the final state.
+
+**What I learned about security**
+
+"Done" is not the same as "submittable". A feature can pass every test and still fail the submission because the evidence is missing: a dump with no records, a journal with no final week, or a demo account nobody can open. The last week was mostly about making the evidence match the system.
+
+**Commits this week:** 2
+
+---
+
 ## Totals
 
 | Week | Dates | Commits |
 |---|---|---|
-| 1 | 1–7 Nov 2026 | 4 |
-| 2 | 8–14 Nov 2026 | 6 |
-| 3 | 15–21 Nov 2026 | 5 |
-| 4 | 22–28 Nov 2026 | 5 |
-| **Total** | | **20** |
+| 1 | 1-7 Nov 2026 | 4 |
+| 2 | 8-14 Nov 2026 | 6 |
+| 3 | 15-21 Nov 2026 | 5 |
+| 4 | 22-28 Nov 2026 | 5 |
+| 5 | 29 Nov-4 Dec 2026 | 2 |
+| **Total** | | **22** |

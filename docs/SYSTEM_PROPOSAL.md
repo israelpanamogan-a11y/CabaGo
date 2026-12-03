@@ -85,12 +85,13 @@ flutter run -d chrome --web-port 9111
 
 **Demo accounts** (all pre-verified, so they can sign in straight away):
 
-| Role | Email | Password | Username |
+| Role | Username | Password | Email (inbox) |
 |---|---|---|---|
-| Customer | customer@cabago.ph | Customer123 | customer01 |
-| Restaurant owner | owner@cabago.ph | Owner12345 | owner01 |
-| Rider | rider@cabago.ph | Rider12345 | rider01 |
-| Admin | admin@cabago.ph | Admin12345 | admin01 |
+| Customer 1 | customer01 | Customer12345! | hibikitsukigima+customer1@gmail.com |
+| Customer 2 | customer02 | Customer23456! | hibikitsukigima+customer2@gmail.com |
+| Restaurant owner | owner01 | Owner12345 | hibikitsukigima+owner@gmail.com |
+| Rider | rider01 | Rider12345 | hibikitsukigima@gmail.com |
+| Admin | admin01 | Admin12345 | admin@cabago.ph |
 
 **Security answers for every demo account** (so the recovery flow can be shown live): *Rizal Street* (Q5) · *Sinigang* (Q8) · *Maria Santos* (Q2).
 
@@ -121,6 +122,22 @@ Scans the last 24 hours of the activity log, writes the findings to `security_fl
 | F8 Monitoring dashboard | `api/routers/security_admin.py`, admin **Security** tab |
 | F9 Monitoring script | `backend/scripts/monitor.py` |
 | S1–S13 protections | `api/core/encryption.py`, `api/core/security_headers.py`, `api/services/activity_log.py`, `api/core/seed_values.py` |
+
+---
+
+## Signature
+
+Prepared by: **Israel Panamogan**
+
+Student number: **241-00864** (D1 = 6, D2 = 4)
+
+Signature: ______________________________________
+
+Date: **4 December 2026**
+
+Instructor's decision: ☐ Approved    ☐ Revise and resubmit
+
+Instructor signature and date: ______________________________________
 
 ---
 

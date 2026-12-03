@@ -138,8 +138,12 @@ PROMOS = [
 
 ACCOUNTS = [
     # (email, password, full name, phone, role, username, extra)
-    ("customer@cabago.ph", "Customer123", "Casey Grandma", "09123456789",
-     "customer", "customer01", None),
+    # The two demo customers use Gmail plus-addresses so the one-time codes
+    # land in the same inbox the grader can open on demo day.
+    ("hibikitsukigima+customer1@gmail.com", "Customer12345!",
+     "Maria Clara Santos", "09123456789", "customer", "customer01", None),
+    ("hibikitsukigima+customer2@gmail.com", "Customer23456!",
+     "Jose Protacio Rizal", "09123456788", "customer", "customer02", None),
     ("owner@cabago.ph", "Owner12345", "Amber Goodbasket", "09123456781",
      "restaurant", "owner01", {"restaurant_name": "The Good Bowl"}),
     # One owner per seeded storefront, so every restaurant in Discover can
@@ -168,10 +172,15 @@ DEMO_ANSWERS = ("Rizal Street", "Sinigang", "Maria Santos")
 #: gets the landmark and the phone number, and Discover leads with
 #: Filipino kitchens.
 DEMO_SYSTEM_FIELDS = {
-    "customer@cabago.ph": {
+    "hibikitsukigima+customer1@gmail.com": {
         "cuisine_preference": "Filipino",
         "allergies": "Shellfish, Peanuts",
         "delivery_landmark": "near 7-Eleven",
+    },
+    "hibikitsukigima+customer2@gmail.com": {
+        "cuisine_preference": "Filipino",
+        "allergies": "None",
+        "delivery_landmark": "beside the barangay hall",
     },
 }
 
@@ -392,7 +401,8 @@ def _backfill_security(db, user, username, phone, password):
 
 def _seed_demo_order(db):
     """A delivered 'last week lunch' order like the dashboard reorder band."""
-    user = db.scalar(select(User).where(User.email == "customer@cabago.ph"))
+    user = db.scalar(select(User).where(
+        User.email == "hibikitsukigima+customer1@gmail.com"))
     if db.scalar(select(Order).where(Order.user_id == user.id)):
         return
 

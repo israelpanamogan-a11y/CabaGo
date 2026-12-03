@@ -27,9 +27,9 @@ This document validates the implementation of OTP (One-Time Password) security f
 | Role | Email | Password | Purpose |
 |------|-------|----------|---------|
 | Admin | `admin@cabago.ph` | `Admin12345` | Admin portal access |
-| Customer | `customer@cabago.ph` | `Customer123` | Standard user |
-| Restaurant Owner | `owner@cabago.ph` | `Owner12345` | Restaurant portal |
-| Rider | `rider@cabago.ph` | `Rider12345` | Rider portal |
+| Customer | `hibikitsukigima+customer1@gmail.com` | `Customer12345!` | Standard user |
+| Restaurant Owner | `hibikitsukigima+owner@gmail.com` | `Owner12345` | Restaurant portal |
+| Rider | `hibikitsukigima@gmail.com` | `Rider12345` | Rider portal |
 | New User | `test.new@csucc.edu.ph` | `Password123!` | Registration flow |
 
 **Note:** All passwords meet strength requirements (uppercase, lowercase, numbers, 8+ chars).
@@ -49,7 +49,7 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 
 **Test Procedure:**
 1. [ ] Log in as `admin01` → goes straight to the admin portal, no OTP screen
-2. [ ] Log in as `customer@cabago.ph` → OTP screen appears, code emailed
+2. [ ] Log in as `hibikitsukigima+customer1@gmail.com` → OTP screen appears, code emailed
 3. [ ] Confirm no `/auth/login/verify` call is made for admin (browser network tab)
 4. [ ] Confirm `/auth/login/verify` **is** called for customer
 
@@ -63,7 +63,7 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 1. [ ] Start backend: `cd backend && python run_api.py`
 2. [ ] Start frontend: `cd frontend && flutter run -d chrome`
 3. [ ] Navigate to login screen
-4. [ ] Enter `customer@cabago.ph` / `Customer123`
+4. [ ] Enter `hibikitsukigima+customer1@gmail.com` / `Customer12345!`
 5. [ ] Solve CAPTCHA
 6. [ ] Click "Log in"
 7. [ ] **Expected:** "Code sent" screen appears immediately (no 4s wait)
@@ -78,9 +78,9 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 **Requirement:** Database stores only bcrypt-hashed OTP codes, never plain text.
 
 **Test Procedure:**
-1. [ ] Login with `customer@cabago.ph`
+1. [ ] Login with `hibikitsukigima+customer1@gmail.com`
 2. [ ] Capture OTP code from email
-3. [ ] Query database: `SELECT code_hash FROM otp_codes WHERE target='customer@cabago.ph' ORDER BY created_at DESC LIMIT 1`
+3. [ ] Query database: `SELECT code_hash FROM otp_codes WHERE target='hibikitsukigima+customer1@gmail.com' ORDER BY created_at DESC LIMIT 1`
 4. [ ] **Expected:** `code_hash` starts with `$2b$12$` (bcrypt format)
 5. [ ] **Expected:** `code_hash` ≠ plain code from email
 6. [ ] Attempt to find plain code in database logs/activities
@@ -109,9 +109,9 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 **Requirement:** Wrong username and wrong password return identical error messages.
 
 **Test Procedure:**
-1. [ ] Attempt login with wrong username: `wrong@example.com` / `Customer123`
+1. [ ] Attempt login with wrong username: `wrong@example.com` / `Customer12345!`
 2. [ ] **Expected:** "Invalid username or password"
-3. [ ] Attempt login with wrong password: `customer@cabago.ph` / `Wrong123`
+3. [ ] Attempt login with wrong password: `hibikitsukigima+customer1@gmail.com` / `Wrong123`
 4. [ ] **Expected:** Exact same message "Invalid username or password"
 5. [ ] Check browser console/network tab
 6. [ ] **Expected:** No differentiation in API responses
@@ -137,7 +137,7 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 **Requirement:** 60-second cooldown, 3 resends per 15 minutes.
 
 **Test Procedure:**
-1. [ ] Login as `customer@cabago.ph`
+1. [ ] Login as `hibikitsukigima+customer1@gmail.com`
 2. [ ] Click "Resend code" immediately
 3. [ ] **Expected:** "Resend in 60s" (cooldown)
 4. [ ] Wait 61 seconds, click "Resend code"
@@ -186,7 +186,7 @@ The rule lives in `backend/api/core/seed_values.py` as `OTP_REQUIRED_ROLES`.
 | Resend Button | Shows "Resend in Xs" during cooldown | ✅ |
 | Expiry Timer | Shows "Code expires in X:XX" (countdown) | ✅ |
 | CAPTCHA Field | Renders image, validates server-side | ✅ |
-| Email Hint | Shows "Code sent to customer@cabago.ph" | ✅ |
+| Email Hint | Shows "Code sent to hibikitsukigima+customer1@gmail.com" | ✅ |
 
 ## 6. Backend Verification
 
