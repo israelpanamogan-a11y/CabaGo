@@ -2425,36 +2425,56 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
           ],
         ),
         const SizedBox(height: 18),
-        // Spotlight row first, then the selected rider's full profile.
-        _buildRiderList(filtered),
-        const SizedBox(height: 16),
-        if (rider == null)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              boxShadow: AppShadows.soft,
-            ),
-            child: const EmptyView(
-              icon: Icons.pedal_bike_rounded,
-              title: "No riders",
-              message: "No riders have signed up yet.",
-              compact: true,
-            ),
-          )
-        else
-          _buildRiderDetail(rider),
+        // Two-pane content — rider list on the left, detail on the right.
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final splitWide = constraints.maxWidth > 900;
+            final list = _buildRiderList(filtered);
+            final detail = rider == null
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(32),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(AppRadius.card),
+                      boxShadow: AppShadows.soft,
+                    ),
+                    child: const EmptyView(
+                      icon: Icons.pedal_bike_rounded,
+                      title: "No riders",
+                      message: "No riders have signed up yet.",
+                      compact: true,
+                    ),
+                  )
+                : _buildRiderDetail(rider);
+            if (splitWide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 300, child: list),
+                  const SizedBox(width: 16),
+                  Expanded(child: detail),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                list,
+                const SizedBox(height: 16),
+                detail,
+              ],
+            );
+          },
+        ),
       ],
     );
   }
 
   Widget _buildRiderList(List<Map<String, dynamic>> filtered) {
-    final muted = AppColors.darkText.withValues(alpha: .62);
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF071F17),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
         boxShadow: AppShadows.soft,
       ),
@@ -2465,96 +2485,143 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Row(
               children: [
-                const Text("Rider spotlight",
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white)),
+                const Text("All riders",
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 const Spacer(),
                 Text(
                     "${_riders.length} ${_riders.length == 1 ? "rider" : "riders"}",
-                    style: TextStyle(fontSize: 11.5, color: muted)),
+                    style: const TextStyle(
+                        fontSize: 11.5, color: AppColors.muted)),
               ],
             ),
           ),
           // Search
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .06),
+                color: AppColors.creamDeep,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
-                border: Border.all(color: Colors.white.withValues(alpha: .08)),
               ),
               child: TextField(
                 onChanged: (v) => setState(() => _riderQuery = v),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   hintText: "Search rider",
-                  hintStyle: TextStyle(fontSize: 12.5, color: muted),
+                  hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   disabledBorder: InputBorder.none,
                   filled: false,
                   isDense: true,
-                  prefixIcon:
-                      Icon(Icons.search_rounded, size: 16, color: muted),
+                  prefixIcon: Icon(Icons.search_rounded,
+                      size: 16, color: AppColors.muted),
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 2, vertical: 11),
+                      EdgeInsets.symmetric(horizontal: 2, vertical: 11),
                 ),
-                style: const TextStyle(fontSize: 12.5, color: Colors.white),
+                style: const TextStyle(fontSize: 12.5),
               ),
             ),
           ),
-          Divider(color: Colors.white.withValues(alpha: .08), height: 1),
+          const Divider(height: 1, color: AppColors.line),
           if (filtered.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
+            const Padding(
+              padding: EdgeInsets.all(16),
               child: Text("No riders match your search.",
-                  style: TextStyle(fontSize: 12.5, color: muted)),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.muted)),
             )
           else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-              child: LayoutBuilder(builder: (context, box) {
-                final columns = box.maxWidth > 640
-                    ? 4
-                    : box.maxWidth > 420
-                        ? 3
-                        : 2;
-                const spacing = 10.0;
-                final computed =
-                    (box.maxWidth - spacing * (columns - 1)) / columns;
-                // Keep the cards close to the reference size instead of
-                // stretching four of them across a very wide console.
-                final cardWidth = computed > 200 ? 200.0 : computed;
-                return Wrap(
-                  spacing: spacing,
-                  runSpacing: 16,
-                  children: [
-                    for (final r in filtered)
-                      SizedBox(
-                        width: cardWidth,
-                        child: _RiderSpotlightCard(
-                          index: _riders.indexOf(r),
-                          data: r,
-                          selected: _riders.indexOf(r) == _selectedRider,
-                          onTap: () => setState(
-                              () => _selectedRider = _riders.indexOf(r)),
-                        ),
-                      ),
-                  ],
-                );
-              }),
-            ),
-          Divider(color: Colors.white.withValues(alpha: .08), height: 1),
+            for (final r in filtered) _buildRiderListItem(r),
+          const Divider(height: 1, color: AppColors.line),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Text(
                 "Showing ${filtered.length} of ${_riders.length} riders",
-                style: TextStyle(fontSize: 11, color: muted)),
+                style: const TextStyle(fontSize: 11, color: AppColors.muted)),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRiderListItem(Map<String, dynamic> r) {
+    final index = _riders.indexOf(r);
+    final selected = index >= 0 && index == _selectedRider;
+    final name = r["full_name"] as String? ?? "Rider";
+    final isOnline = r["is_available"] as bool? ?? false;
+    final activeRuns = r["active_deliveries"] as int? ?? 0;
+    return InkWell(
+      onTap: () => setState(() => _selectedRider = index),
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.brandSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          border: Border.all(
+              color: selected ? AppColors.brand : Colors.transparent,
+              width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppColors.brand.withValues(alpha: .15)
+                    : AppColors.creamDeep,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text(name.isNotEmpty ? name[0].toUpperCase() : "R",
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: selected ? AppColors.brand : AppColors.inkSoft)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink)),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color:
+                              isOnline ? AppColors.successInk : AppColors.muted,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                          isOnline
+                              ? "Online · $activeRuns active runs"
+                              : "Offline",
+                          style: const TextStyle(
+                              fontSize: 11, color: AppColors.muted)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                size: 18, color: AppColors.muted),
+          ],
+        ),
       ),
     );
   }
@@ -7181,222 +7248,3 @@ class _SecurityStat extends StatelessWidget {
 }
 
 enum _MonoTone { green, brand, amber, muted }
-
-/// One rider in the admin spotlight row. Dark green/blue card, concentric
-/// rings, initials, and an availability badge — the reference card style.
-class _RiderSpotlightCard extends StatelessWidget {
-  const _RiderSpotlightCard({
-    required this.index,
-    required this.data,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final int index;
-  final Map<String, dynamic> data;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = (data["full_name"] as String? ?? "Rider").trim();
-    final parts =
-        name.split(RegExp(r"\s+")).where((p) => p.isNotEmpty).toList();
-    final initials = parts.take(2).map((p) => p[0].toUpperCase()).join();
-    final vehicle = data["vehicle"] as String? ?? "Motorcycle";
-    final plate = data["plate_number"] as String? ?? "";
-    final available = data["is_available"] as bool? ?? false;
-    final activeRuns = data["active_deliveries"] as int? ?? 0;
-    final delivered = data["total_delivered"] as int? ?? 0;
-
-    final (label, dot) = activeRuns > 0
-        ? ("ON DELIVERY", const Color(0xFF6EF7B0))
-        : delivered == 0
-            ? ("NEW", const Color(0xFF6EF7B0))
-            : available
-                ? ("OPEN TO WORK", const Color(0xFF6EF7B0))
-                : ("OFFLINE", const Color(0xFF8A9A94));
-
-    final blue = index >= 0 && index % 4 == 3;
-    final card = blue ? const Color(0xFF1B2340) : const Color(0xFF0C2E23);
-    final accent = blue ? const Color(0xFF2F6BFF) : const Color(0xFF38E08A);
-    final subtitle = plate.isEmpty ? vehicle : "$vehicle · $plate";
-
-    return PressScale(
-      onTap: onTap,
-      selected: selected,
-      borderRadius: BorderRadius.circular(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: selected
-                      ? const Color(0xFF6EF7B0)
-                      : Colors.white.withValues(alpha: .07),
-                  width: selected ? 1.6 : 1,
-                ),
-                gradient: RadialGradient(
-                  colors: [
-                    card.withValues(alpha: .82),
-                    card,
-                  ],
-                ),
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                          color: const Color(0xFF6EF7B0).withValues(alpha: .16),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: LayoutBuilder(builder: (context, box) {
-                  final inner = box.maxWidth * .52;
-                  return Stack(
-                    children: [
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _RiderRingsPainter(
-                            color: accent.withValues(alpha: .18),
-                          ),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: Center(
-                          child: Container(
-                            width: inner,
-                            height: inner,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: accent.withValues(alpha: .22),
-                                width: 1.2,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              initials.isEmpty ? "R" : initials,
-                              style: TextStyle(
-                                fontSize: inner * .34,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.03,
-                                color: accent.withValues(alpha: .42),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 9,
-                        left: 9,
-                        right: 9,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: _RiderStatusPill(label: label, dot: dot),
-                        ),
-                      ),
-                    ],
-                  );
-                }),
-              ),
-            ),
-          ),
-          const SizedBox(height: 9),
-          Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10.5,
-              color: AppColors.darkText.withValues(alpha: .62),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RiderStatusPill extends StatelessWidget {
-  const _RiderStatusPill({required this.label, required this.dot});
-
-  final String label;
-  final Color dot;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF061C15).withValues(alpha: .92),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: .08)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 4,
-            height: 4,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 8,
-              fontWeight: FontWeight.w800,
-              letterSpacing: .08,
-              color: dot,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Concentric rings behind the rider's initials.
-class _RiderRingsPainter extends CustomPainter {
-  const _RiderRingsPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = color;
-    final maxRadius = size.longestSide * .74;
-    for (double radius = maxRadius; radius > 4; radius -= 17) {
-      canvas.drawCircle(center, radius, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RiderRingsPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
